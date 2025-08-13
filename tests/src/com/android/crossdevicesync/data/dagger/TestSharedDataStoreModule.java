@@ -5,7 +5,7 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
- *      https://www.apache.org/licenses/LICENSE-2.0
+ *      http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
@@ -15,22 +15,35 @@
  */
 package com.android.crossdevicesync.data.dagger;
 
-import com.android.crossdevicesync.data.FakeStorage;
 import com.android.crossdevicesync.data.IStorage;
+import com.android.crossdevicesync.data.dagger.qualifier.IOThread;
+import com.android.crossdevicesync.data.fake.FakeNetwork;
+import com.android.crossdevicesync.data.fake.FakeStorage;
+import com.android.crossdevicesync.data.fake.SynchronousExecutorService;
 
-import com.google.android.submerge.StorageInterface;
+import com.google.android.submerge.NetworkInterface;
+import com.google.common.util.concurrent.ListeningExecutorService;
+import com.google.common.util.concurrent.MoreExecutors;
 
 import dagger.Binds;
 import dagger.Module;
+import dagger.Provides;
 
 /** Test-only dagger module for injecting objects in the {@link SharedDataStoreSingleton} scope. */
-@Module
+@Module(includes = {SharedDataStoreBaseModule.class})
 public abstract class TestSharedDataStoreModule {
     @SharedDataStoreSingleton
     @Binds
-    abstract StorageInterface bindsStorageInterface(IStorage storage);
+    abstract IStorage bindsIStorage(FakeStorage storage);
 
     @SharedDataStoreSingleton
     @Binds
-    abstract IStorage bindsIStorage(FakeStorage storage);
+    abstract NetworkInterface bindsNetworkInterface(FakeNetwork fakeNetwork);
+
+    @SharedDataStoreSingleton
+    @IOThread
+    @Provides
+    static ListeningExecutorService provideIOThreadListeningExecutorService() {
+        return MoreExecutors.listeningDecorator(new SynchronousExecutorService());
+    }
 }

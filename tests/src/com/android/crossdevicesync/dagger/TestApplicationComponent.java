@@ -5,7 +5,7 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
- *      https://www.apache.org/licenses/LICENSE-2.0
+ *      http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
@@ -15,7 +15,7 @@
  */
 package com.android.crossdevicesync.dagger;
 
-import com.android.crossdevicesync.BootReceiver;
+import com.android.crossdevicesync.ApplicationComponentTestBase;
 import com.android.crossdevicesync.services.dagger.TestSyncServiceComponent;
 
 import dagger.Component;
@@ -41,6 +41,6 @@ public interface TestApplicationComponent extends ApplicationComponent {
     /** Get a {@link TestSyncServiceComponent.Builder} that can be used in tests. */
     TestSyncServiceComponent.Builder getTestSyncServiceComponentBuilder();
 
-    /** Get a {@link BootReceiver} that can be used in tests. */
-    BootReceiver getBootReceiver();
+    /** Inject dagger bindings into test. */
+    void inject(ApplicationComponentTestBase test);
 }

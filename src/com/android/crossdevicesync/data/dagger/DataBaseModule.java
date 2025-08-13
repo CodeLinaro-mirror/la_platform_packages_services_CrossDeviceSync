@@ -5,7 +5,7 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
- *      https://www.apache.org/licenses/LICENSE-2.0
+ *      http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
@@ -15,15 +15,19 @@
  */
 package com.android.crossdevicesync.data.dagger;
 
-import static java.lang.annotation.RetentionPolicy.RUNTIME;
+import com.android.crossdevicesync.data.StringConverter;
+import com.android.crossdevicesync.services.dagger.SyncServiceSingleton;
 
-import java.lang.annotation.Documented;
-import java.lang.annotation.Retention;
+import com.google.android.submerge.Converter;
 
-import javax.inject.Qualifier;
+import dagger.Binds;
+import dagger.Module;
 
-/** Qualifier to annotate name of data store. */
-@Qualifier
-@Documented
-@Retention(RUNTIME)
-public @interface DataStoreName {}
+/** Base module for data component that is included in both production app and test cases. */
+@Module
+public abstract class DataBaseModule {
+
+    @Binds
+    @SyncServiceSingleton
+    abstract Converter<String> bindsStringConverter(StringConverter converter);
+}

@@ -5,7 +5,7 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
- *      https://www.apache.org/licenses/LICENSE-2.0
+ *      http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
@@ -20,7 +20,10 @@ import android.annotation.Nullable;
 import com.google.android.submerge.StorageInterface;
 
 /** Interface representing a persistent storage. */
-public interface IStorage extends StorageInterface {
+public interface IStorage extends StorageInterface, AutoCloseable {
+
+    /** Init the storage. */
+    void init();
 
     /** Get the serialized metadata of a document. */
     @Nullable
@@ -28,4 +31,10 @@ public interface IStorage extends StorageInterface {
 
     /** Save the serialized document metadata into the persistent storage. */
     void persistMetadata(String docId, byte[] metadata) throws StorageException;
+
+    /** Delete the database. */
+    void deleteDatabase();
+
+    /** Close the database. */
+    void close();
 }

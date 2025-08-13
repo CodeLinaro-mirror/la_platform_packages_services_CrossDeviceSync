@@ -5,7 +5,7 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
- *      https://www.apache.org/licenses/LICENSE-2.0
+ *      http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
@@ -15,26 +15,13 @@
  */
 package com.android.crossdevicesync.data;
 
-import com.android.crossdevicesync.services.dagger.SyncServiceSingleton;
+/** Interface that provides unique id that identifies current device in sync network. */
+public interface DeviceNodeIdProvider {
 
-import com.google.android.submerge.TimestampProvider;
-
-import javax.inject.Inject;
-
-/** Fake implementation of {@link TimestampProvider}. */
-@SyncServiceSingleton
-public class FakeTimestampProvider implements TimestampProvider {
-    private long mTimestamp;
-
-    @Inject
-    FakeTimestampProvider() {}
-
-    @Override
-    public long now() {
-        return mTimestamp;
-    }
-
-    public void setTimeStamp(long timestamp) {
-        mTimestamp = timestamp;
-    }
+    /**
+     * Get a unique string that identifies current device in the sync network. This will be used by
+     * shared data store for data consistency management, and is independent of the association id
+     * in companion device manager.
+     */
+    String getLocalDeviceNodeId();
 }

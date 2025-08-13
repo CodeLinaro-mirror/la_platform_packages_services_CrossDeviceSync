@@ -5,7 +5,7 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
- *      https://www.apache.org/licenses/LICENSE-2.0
+ *      http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
@@ -31,8 +31,8 @@ import androidx.room.RoomDatabase;
 import androidx.room.Transaction;
 import androidx.room.Update;
 
-import com.android.crossdevicesync.data.dagger.DataStoreName;
 import com.android.crossdevicesync.data.dagger.SharedDataStoreSingleton;
+import com.android.crossdevicesync.data.dagger.qualifier.DataStoreName;
 
 import javax.inject.Inject;
 
@@ -53,8 +53,12 @@ public class RoomStorage implements IStorage {
         mName = name;
     }
 
-    /** Init the database. */
+    @Override
     public void init() {
+        if (mDatabase != null) {
+            Log.w(TAG, "init: already initialized!");
+            return;
+        }
         mDatabase = Room.databaseBuilder(mContext, DocumentDB.class, mName).build();
         mDao = mDatabase.documentDao();
     }
@@ -109,15 +113,25 @@ public class RoomStorage implements IStorage {
         }
     }
 
+    @Override
+    public void close() {
+        if (mDatabase == null) {
+            Log.e(TAG, "close: database is null!");
+            return;
+        }
+        mDatabase.close();
+        mDatabase = null;
+        mDao = null;
+    }
+
+    @Override
     public void deleteDatabase() {
         if (mDatabase == null) {
             Log.e(TAG, "deleteDatabase: database is null!");
             return;
         }
-        mDatabase.close();
+        close();
         mContext.deleteDatabase(mName);
-        mDatabase = null;
-        mDao = null;
         Log.i(TAG, "deleteDatabase: database is deleted!");
     }
 
