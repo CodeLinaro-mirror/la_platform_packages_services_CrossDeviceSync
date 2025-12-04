@@ -56,7 +56,6 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
     @Before
     public void setUp() {
         super.setUp();
-        mTimestampProvider.setTimeStamp(100);
         mDataStore = (SubmergeSharedDataStore<String>) mSubmergeSharedDataStore;
         mDataStore.init();
         mRemoteDevice1 = new RemoteDeviceContext();
@@ -147,7 +146,6 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
 
         // Sync to local device.
         connectNetworks(this, mRemoteDevice1);
-        mDataStore.requestSyncWithRemoteDevice(mRemoteDevice1.nodeId());
         flushNetworks(this, mRemoteDevice1);
 
         // Verify sync was successful.
@@ -188,7 +186,6 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
 
         // Sync to local device.
         connectNetworks(this, mRemoteDevice1);
-        mDataStore.requestSyncWithRemoteDevice(mRemoteDevice1.nodeId());
         flushNetworks(this, mRemoteDevice1);
 
         // Verify sync was successful.
@@ -252,7 +249,6 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
 
         // Sync happens.
         connectNetworks(this, mRemoteDevice1);
-        mDataStore.requestSyncWithRemoteDevice(mRemoteDevice1.nodeId());
         flushNetworks(this, mRemoteDevice1);
 
         // Verify that the local change is overridden.
@@ -359,7 +355,6 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
 
         // Connect with remote device 1 and sync.
         connectNetworks(this, mRemoteDevice1);
-        mDataStore.requestSyncWithRemoteDevice(mRemoteDevice1.nodeId());
         flushNetworks(this, mRemoteDevice1);
 
         // Verify data is synced.
@@ -546,7 +541,6 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
 
         // Connect with device 1 and trigger a sync.
         connectNetworks(this, mRemoteDevice1);
-        mDataStore.requestSyncWithRemoteDevice(mRemoteDevice1.nodeId());
         flushNetworks(this, mRemoteDevice1);
 
         // Verify the data is merged.
@@ -566,8 +560,6 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
 
         // Connect with device 2 and trigger a sync.
         connectNetworks(this, mRemoteDevice1, mRemoteDevice2);
-        mDataStore.requestSyncWithRemoteDevice(mRemoteDevice2.nodeId());
-        mRemoteDevice2.getDataStore().requestSyncWithRemoteDevice(mRemoteDevice1.nodeId());
         flushNetworks(this, mRemoteDevice1, mRemoteDevice2);
 
         // Verify the data is merged.
@@ -629,7 +621,6 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
 
         // Connect and sync.
         connectNetworks(this, mRemoteDevice1);
-        mDataStore.requestSyncWithRemoteDevice(mRemoteDevice1.nodeId());
         flushNetworks(this, mRemoteDevice1);
 
         // Verify devices stay out of sync.
@@ -653,12 +644,11 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
         // Concurrent update from different devices.
         mTimestampProvider.setTimeStamp(200);
         transactDataStore(doc -> doc.putData("/root/register", "local"));
-        mRemoteDevice1.getTimestampProvider().setTimeStamp(mTimestampProvider.peekNow() + 100);
+        mTimestampProvider.setTimeStamp(300);
         transactDataStore(mRemoteDevice1, doc -> doc.putData("/root/register", "remote"));
 
         // Connect with device 1 and trigger a sync.
         connectNetworks(this, mRemoteDevice1);
-        mDataStore.requestSyncWithRemoteDevice(mRemoteDevice1.nodeId());
         flushNetworks(this, mRemoteDevice1);
 
         // Verify the remote data wins.
@@ -686,30 +676,27 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
         RemoteDeviceContext c = mRemoteDevice2;
 
         // 1. A with a larger timestamp writes data.
-        a.getTimestampProvider().setTimeStamp(300);
+        mTimestampProvider.setTimeStamp(300);
         transactDataStore(a, doc -> doc.putData("/root/register", "A"));
 
         // 2. A syncs with B.
         connectNetworks(b, a);
-        a.getDataStore().requestSyncWithRemoteDevice(b.mDataStore.getLocalDeviceNodeId());
         flushNetworks(b, a);
         transactDataStore(
                 b, doc -> assertThat(doc.getRecord("/root/register").get()).isEqualTo("A"));
 
         // 3. B writes the data without syncing to A.
-        b.mTimestampProvider.setTimeStamp(200); // B has a smaller timestamp.
+        mTimestampProvider.setTimeStamp(200); // B has a smaller timestamp.
         transactDataStore(b, doc -> doc.putData("/root/register", "B"));
 
         // 4. A syncs with C.
         connectNetworks(a, c);
-        a.getDataStore().requestSyncWithRemoteDevice(c.nodeId());
         flushNetworks(a, c);
         transactDataStore(
                 c, doc -> assertThat(doc.getRecord("/root/register").get()).isEqualTo("A"));
 
         // 5. B syncs with C.
         connectNetworks(b, c);
-        b.mDataStore.requestSyncWithRemoteDevice(c.nodeId());
         flushNetworks(b, c);
         transactDataStore(
                 c, doc -> assertThat(doc.getRecord("/root/register").get()).isEqualTo("B"));
@@ -755,12 +742,11 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
 
         // 3. Setup Device 2 (remote device) to initialize with schema v2 directly.
         reInitWithNewSchema(mRemoteDevice1, schemaV2).get();
-        mRemoteDevice1.getTimestampProvider().setTimeStamp(300);
+        mTimestampProvider.setTimeStamp(300);
         transactDataStore(mRemoteDevice1, doc -> doc.addDataToSet("/root/v2/set", "remote"));
 
         // 4. Sync devices.
         connectNetworks(this, mRemoteDevice1);
-        mDataStore.requestSyncWithRemoteDevice(mRemoteDevice1.nodeId());
         flushNetworks(this, mRemoteDevice1);
 
         // 5. Assert that both devices have the merged data.
@@ -817,7 +803,7 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
 
         // 3. Setup Device B (remote device) to initialize with schema v3 directly.
         reInitWithNewSchema(mRemoteDevice1, schemaV3).get();
-        mRemoteDevice1.getTimestampProvider().setTimeStamp(300);
+        mTimestampProvider.setTimeStamp(300);
         transactDataStore(
                 mRemoteDevice1,
                 doc -> {
@@ -827,7 +813,6 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
 
         // 4. Sync devices.
         connectNetworks(this, mRemoteDevice1);
-        mDataStore.requestSyncWithRemoteDevice(mRemoteDevice1.nodeId());
         flushNetworks(this, mRemoteDevice1);
 
         // 5. Assert that both devices have the merged data.
@@ -1152,8 +1137,6 @@ public class SubmergeSharedDataStoreTest extends SharedDataStoreComponentTestBas
     private class RemoteDeviceContext extends SharedDataStoreComponentTestBase {
         RemoteDeviceContext() {
             super.setUp();
-            mTimestampProvider.setTimeStamp(
-                    SubmergeSharedDataStoreTest.this.mTimestampProvider.peekNow());
             mSubmergeSharedDataStore.init();
         }
 
