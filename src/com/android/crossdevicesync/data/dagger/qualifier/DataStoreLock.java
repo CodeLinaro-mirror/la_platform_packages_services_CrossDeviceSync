@@ -13,22 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.crossdevicesync.dagger;
+package com.android.crossdevicesync.data.dagger.qualifier;
 
-import android.app.Application;
-import android.content.Context;
+import static java.lang.annotation.RetentionPolicy.RUNTIME;
 
-import dagger.Binds;
-import dagger.Module;
+import java.lang.annotation.Documented;
+import java.lang.annotation.Retention;
 
-import javax.inject.Singleton;
+import javax.inject.Qualifier;
 
-/** Base module that is included in both production app and test cases. */
-@Module
-public abstract class ApplicationBaseModule {
-
-    /** Dagger binding for application context. */
-    @Binds
-    @Singleton
-    abstract Context bindApplicationContext(Application app);
-}
+/** Qualifier to annotate the data store lock. */
+@Qualifier
+@Documented
+@Retention(RUNTIME)
+public @interface DataStoreLock {}
