@@ -16,8 +16,10 @@
 package com.android.crossdevicesync.data.dagger;
 
 import com.android.crossdevicesync.data.DeviceNodeIdProvider;
+import com.android.crossdevicesync.data.SharedDataStoreFactory;
 import com.android.crossdevicesync.data.fake.FakeDeviceNodeIdProvider;
 import com.android.crossdevicesync.data.fake.FakeTimestampProvider;
+import com.android.crossdevicesync.data.fake.TestSharedDataStoreFactory;
 import com.android.crossdevicesync.services.dagger.SyncServiceSingleton;
 
 import com.google.android.submerge.TimestampProvider;
@@ -39,4 +41,8 @@ public abstract class TestDataModule {
     @Binds
     abstract DeviceNodeIdProvider bindsDeviceNodeIdProvider(
             FakeDeviceNodeIdProvider fakeDeviceNodeIdProvider);
+
+    @SyncServiceSingleton
+    @Binds
+    abstract SharedDataStoreFactory bindsSharedDataStoreFactory(TestSharedDataStoreFactory factory);
 }

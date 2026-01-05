@@ -15,6 +15,8 @@
  */
 package com.android.crossdevicesync.data;
 
+import static com.google.common.util.concurrent.MoreExecutors.directExecutor;
+
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.IntDef;
@@ -23,10 +25,10 @@ import android.util.Log;
 import androidx.annotation.GuardedBy;
 import androidx.annotation.Nullable;
 
-import com.android.crossdevicesync.data.SchemaProvider.DocumentSchemaInfo;
 import com.android.crossdevicesync.data.proto.DocMetadata;
 import com.android.crossdevicesync.data.proto.DocMetadata.DocumentMetadata;
 import com.android.crossdevicesync.data.proto.NetworkMessageOuterClass.NetworkMessage;
+import com.android.crossdevicesync.data.storage.IStorage;
 import com.android.crossdevicesync.network.NetworkManager.Network;
 import com.android.crossdevicesync.network.NetworkManager.NetworkListener;
 
@@ -38,6 +40,7 @@ import com.google.android.submerge.StorageInterface;
 import com.google.android.submerge.StorageInterface.StorageException;
 import com.google.android.submerge.TimestampProvider;
 import com.google.android.submerge.VersionVector;
+import com.google.common.util.concurrent.FluentFuture;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.ListeningExecutorService;
@@ -159,12 +162,7 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
         Log.i(TAG, "Broadcasting update message for " + getDebugDocIdentityString(docId));
         synchronized (mLock) {
             broadcastMessageForDoc(
-                    docId,
-                    encodeDocUpdateMessage(
-                            docId,
-                            updateMessage,
-                            requireNonNull(mNodeId),
-                            /* receiverNodeId= */ null));
+                    docId, encodeDocUpdateMessage(docId, updateMessage, requireNonNull(mNodeId)));
         }
     }
 
@@ -338,11 +336,7 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
             try (VersionVector version = submergeDataStore.getDocumentVersion(docId)) {
                 broadcastMessageForDoc(
                         docId,
-                        encodeVersionVectorMessage(
-                                docId,
-                                version.toByteArray(),
-                                senderNodeId,
-                                /* receiverNodeId= */ null));
+                        encodeVersionVectorMessage(docId, version.toByteArray(), senderNodeId));
             }
         }
     }
@@ -469,8 +463,8 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
                                                         networkMessage
                                                                 .getDocUpdate()
                                                                 .toByteArray()));
-                for (String path : changedPaths) {
-                    mRemoteChangeListeners.forEach(record -> record.onRemoteChange(path));
+                if (!changedPaths.isEmpty()) {
+                    mRemoteChangeListeners.forEach(record -> record.onRemoteChange(changedPaths));
                 }
             } catch (OlderBaseNeededException e) {
                 Log.i(
@@ -548,14 +542,14 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
         return comp == VersionVector.OLDER || comp == VersionVector.CONCURRENT;
     }
 
-    private byte[] encodeVersionVectorMessage(
-            String docId, byte[] version, String senderNodeId, @Nullable String receiverNodeId) {
-        return encodeMessage(docId, /* docUpdate= */ null, version, senderNodeId, receiverNodeId);
+    private byte[] encodeVersionVectorMessage(String docId, byte[] version, String senderNodeId) {
+        return encodeMessage(
+                docId, /* docUpdate= */ null, version, senderNodeId, /* receiverNodeId= */ null);
     }
 
-    private byte[] encodeDocUpdateMessage(
-            String docId, byte[] docUpdate, String senderNodeId, @Nullable String receiverNodeId) {
-        return encodeMessage(docId, docUpdate, /* version= */ null, senderNodeId, receiverNodeId);
+    private byte[] encodeDocUpdateMessage(String docId, byte[] docUpdate, String senderNodeId) {
+        return encodeMessage(
+                docId, docUpdate, /* version= */ null, senderNodeId, /* receiverNodeId= */ null);
     }
 
     private byte[] encodeMessage(
@@ -598,17 +592,16 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
     }
 
     @Override
-    public void close() {
+    public ListenableFuture<Boolean> closeWithCallback() {
         synchronized (mLock) {
             if (mState == STATE_UNINITIALIZED || mState == STATE_CLOSED) {
-                Log.w(
-                        TAG,
-                        "close: ignored - illegal state "
-                                + stateToString(mState)
-                                + " in data store \""
-                                + mName
-                                + "\".");
-                return;
+                return Futures.immediateFailedFuture(
+                        new IllegalStateException(
+                                "close: ignored - illegal state "
+                                        + stateToString(mState)
+                                        + " in data store \""
+                                        + mName
+                                        + "\"."));
             }
             Log.i(TAG, "closing data store \"" + mName + "\".");
             mState = STATE_CLOSED;
@@ -623,14 +616,17 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
                     .forEach(docMessages -> docMessages.values().forEach(mNetwork::cancelMessage));
             mDocUnicastMessageIds.clear();
             mNodeId = null;
-            mIOThreadExecutor
-                    .get()
-                    .execute(
-                            () -> {
-                                submergeDataStore.close();
-                                mStorage.close();
-                            });
+            ListenableFuture<Boolean> future =
+                    mIOThreadExecutor
+                            .get()
+                            .submit(
+                                    () -> {
+                                        submergeDataStore.close();
+                                        mStorage.close();
+                                        return true;
+                                    });
             mIOThreadExecutor.get().shutdown();
+            return future;
         }
     }
 
@@ -646,7 +642,24 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
         synchronized (mLock) {
             try {
                 requireStateLocked(STATE_UPGRADING, STATE_FAILED_TO_UPGRADE, STATE_OPEN);
-                return mIOThreadExecutor.get().submit(this::doDelete);
+                ListenableFuture<Boolean> future = mIOThreadExecutor.get().submit(this::doDelete);
+                // Close the data store after deletion. Chain the future so that the caller will
+                // get notified after the data store is fully closed.
+                return FluentFuture.from(future)
+                        .catchingAsync(
+                                Exception.class,
+                                t ->
+                                        // Close self first, then re-throw.
+                                        FluentFuture.from(closeWithCallback())
+                                                .catchingAsync(
+                                                        Exception.class,
+                                                        unused -> Futures.immediateFailedFuture(t),
+                                                        directExecutor())
+                                                .transformAsync(
+                                                        unused -> Futures.immediateFailedFuture(t),
+                                                        directExecutor()),
+                                directExecutor())
+                        .transformAsync(unused -> closeWithCallback(), directExecutor());
             } catch (IllegalStateException e) {
                 return Futures.immediateFailedFuture(e);
             }
@@ -662,7 +675,6 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
             mDeviceNodeIdProvider.noteDataStoreDeletion(mName);
             Log.w(TAG, "Deleted data store \"" + mName + "\".");
         }
-        close();
         return true;
     }
 
@@ -674,7 +686,7 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
             }
         }
         throw new IllegalStateException(
-                "Data store"
+                "Data store "
                         + mName
                         + "'s current state "
                         + stateToString(mState)
@@ -688,6 +700,21 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
         return mName + "::" + docId;
     }
 
+    @Override
+    public String toString() {
+        synchronized (mLock) {
+            return "SharedDataStore{name="
+                    + mName
+                    + ", state="
+                    + stateToString(mState)
+                    + ", docs="
+                    + mSchemaProvider.getAllDocumentSchema().stream()
+                            .map(DocumentSchemaInfo::getDocId)
+                            .toList()
+                    + "}";
+        }
+    }
+
     private static String stateToString(@State int state) {
         return switch (state) {
             case STATE_UNINITIALIZED -> "UNINITIALIZED";
@@ -699,17 +726,11 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
         };
     }
 
-    private static class OnRemoteChangeListenerRecord {
-        private final Executor mExecutor;
-        private final OnRemoteChangeListener mListener;
+    private record OnRemoteChangeListenerRecord(
+            Executor mExecutor, OnRemoteChangeListener mListener) {
 
-        OnRemoteChangeListenerRecord(Executor executor, OnRemoteChangeListener listener) {
-            mExecutor = executor;
-            mListener = listener;
-        }
-
-        void onRemoteChange(String path) {
-            mExecutor.execute(() -> mListener.onRemoteChange(path));
+        void onRemoteChange(List<String> paths) {
+            mExecutor.execute(() -> mListener.onRemoteChange(paths));
         }
     }
 }

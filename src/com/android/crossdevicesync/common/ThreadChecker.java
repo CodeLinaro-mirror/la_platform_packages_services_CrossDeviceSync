@@ -13,28 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.crossdevicesync.feature.mode;
+package com.android.crossdevicesync.common;
 
-import android.util.IndentingPrintWriter;
+/** Testable interface for thread checking. */
+public interface ThreadChecker {
 
-import com.android.crossdevicesync.feature.FeatureManager;
-import com.android.crossdevicesync.services.dagger.SyncServiceSingleton;
-
-import javax.inject.Inject;
-
-/** Mode sync feature manager. */
-@SyncServiceSingleton
-public class ModeSyncManager implements FeatureManager {
-
-    @Inject
-    ModeSyncManager() {}
-
-    @Override
-    public void init() {}
-
-    @Override
-    public void destroy() {}
-
-    @Override
-    public void dump(IndentingPrintWriter pw) {}
+    /** Throws {@link IllegalThreadStateException} if the current thread is not the main thread. */
+    void requiresMainThread();
 }

@@ -25,7 +25,7 @@ import dagger.multibindings.IntoMap;
 
 /** Dagger module for airplane mode sync feature code. */
 @Module
-public abstract class AirplaneModeSyncModule {
+public abstract class AirplaneModeSyncBaseModule {
 
     /** Binds {@link AirplaneModeSyncManager}. */
     @Binds

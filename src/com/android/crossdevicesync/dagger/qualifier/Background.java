@@ -13,28 +13,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.crossdevicesync.feature.airplanemode;
+package com.android.crossdevicesync.dagger.qualifier;
 
-import android.util.IndentingPrintWriter;
+import java.lang.annotation.Documented;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
 
-import com.android.crossdevicesync.feature.FeatureManager;
-import com.android.crossdevicesync.services.dagger.SyncServiceSingleton;
+import javax.inject.Qualifier;
 
-import javax.inject.Inject;
-
-/** Airplane mode sync feature manager. */
-@SyncServiceSingleton
-public class AirplaneModeSyncManager implements FeatureManager {
-
-    @Inject
-    AirplaneModeSyncManager() {}
-
-    @Override
-    public void init() {}
-
-    @Override
-    public void destroy() {}
-
-    @Override
-    public void dump(IndentingPrintWriter pw) {}
-}
+/** Qualifier for objects that should be run on the background thread. */
+@Qualifier
+@Documented
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Background {}

@@ -1,0 +1,4 @@
+# Preserve submerge APIs
+-keep class com.google.android.submerge.** {
+    *;
+}

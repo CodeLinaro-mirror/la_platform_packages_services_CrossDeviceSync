@@ -29,16 +29,28 @@ license {
     ],
 }
 
+android_library {
+    name: "CrossDeviceSync-res",
+    use_resource_processor: true,
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest-res.xml",
+}
+
 android_app {
     name: "CrossDeviceSync",
     defaults: ["platform_app_defaults"],
     certificate: "platform",
     privileged: true,
-    srcs: ["src/**/*.java"],
+    srcs: [
+        "src/**/*.java",
+        "src/**/*.kt",
+    ],
     static_libs: [
+        "CrossDeviceSync-res",
         "androidx.annotation_annotation",
         "androidx.room_room-runtime",
         "com_android_crossdevicesync_flags_lib",
+        "connectivity_flags_lib",
         "dagger2",
         "data-protos-lite",
         "error_prone_annotations",
@@ -46,8 +58,10 @@ android_app {
         "jsr330",
         "network-protos-lite",
         "submerge_java",
+        "android.service.notification.flags-aconfig-java",
     ],
     required: ["submerge_java_shared"],
+    manifest: "AndroidManifest.xml",
     platform_apis: true,
     generate_product_characteristics_rro: true,
     dex_preopt: {
@@ -56,6 +70,7 @@ android_app {
     optimize: {
         optimize: true,
         optimized_shrink_resources: true,
+        proguard_flags_files: ["proguard.flags"],
     },
     plugins: [
         "androidx.room_room-compiler-plugin",
@@ -76,15 +91,20 @@ android_test {
     certificate: "platform",
     srcs: [
         "src/**/*.java",
+        "src/**/*.kt",
         "tests/src/**/*.java",
+        "tests/src/**/*.kt",
     ],
     static_libs: [
+        "CrossDeviceSync-res",
         "androidx.annotation_annotation",
         "androidx.room_room-runtime",
         "androidx.test.ext.junit",
         "androidx.test.rules",
         "androidx.test.core",
+        "android.service.notification.flags-aconfig-java",
         "com_android_crossdevicesync_flags_lib",
+        "connectivity_flags_lib",
         "data-protos-lite",
         "error_prone_annotations",
         "flag-junit",
@@ -95,9 +115,8 @@ android_test {
         "dagger2",
         "jsr330",
     ],
-    jni_libs: [
-        "submerge_java_shared",
-    ],
+    jni_libs: ["submerge_java_shared"],
+    aaptflags: ["--extra-packages com.android.crossdevicesync"],
     platform_apis: true,
     test_suites: ["device-tests"],
     test_config: "tests/AndroidTest.xml",

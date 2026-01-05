@@ -13,19 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.crossdevicesync.feature.dagger;
+package com.android.crossdevicesync.feature.dagger
 
-import com.android.crossdevicesync.feature.FeatureManager;
+import com.android.crossdevicesync.feature.airplanemode.dagger.AirplaneModeSyncModule
+import com.android.crossdevicesync.feature.mode.dagger.ContextualModeSyncModule
+import dagger.Module
 
-import dagger.Module;
-import dagger.multibindings.Multibinds;
-
-import java.util.Map;
-
-/** Test feature module. */
-@Module
-public abstract class TestFeatureModule {
-
-    @Multibinds
-    abstract Map<Class<?>, FeatureManager> bindEmptyFeatureManagerMap();
-}
+/** Dagger module for feature code. */
+@Module(includes = [ContextualModeSyncModule::class, AirplaneModeSyncModule::class])
+object FeatureModule

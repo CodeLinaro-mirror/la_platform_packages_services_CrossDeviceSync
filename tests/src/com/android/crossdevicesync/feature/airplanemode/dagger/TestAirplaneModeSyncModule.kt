@@ -13,22 +13,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.crossdevicesync.feature.mode.dagger;
+package com.android.crossdevicesync.feature.airplanemode.dagger
 
-import com.android.crossdevicesync.feature.FeatureManager;
-import com.android.crossdevicesync.feature.mode.ModeSyncManager;
+import com.android.crossdevicesync.feature.airplanemode.AirplaneModeController
+import com.android.crossdevicesync.feature.airplanemode.fake.FakeAirplaneModeController
+import com.android.crossdevicesync.services.dagger.SyncServiceSingleton
+import dagger.Binds
+import dagger.Module
 
-import dagger.Binds;
-import dagger.Module;
-import dagger.multibindings.ClassKey;
-import dagger.multibindings.IntoMap;
-
-/** Dagger module for mode sync feature code. */
-@Module
-public abstract class ModeSyncModule {
-    /** Binds {@link ModeSyncManager}. */
+/** Dagger module for testing airplane mode controller. */
+@Module(includes = [AirplaneModeSyncBaseModule::class])
+interface TestAirplaneModeSyncModule {
     @Binds
-    @IntoMap
-    @ClassKey(ModeSyncManager.class)
-    abstract FeatureManager bindsModeSyncManager(ModeSyncManager manager);
+    @SyncServiceSingleton
+    fun bindsAirplaneModeController(impl: FakeAirplaneModeController): AirplaneModeController
 }
