@@ -24,8 +24,6 @@ import static com.android.crossdevicesync.feature.mode.ModeSyncMetadata.METADATA
 
 import static com.google.common.truth.Truth.assertThat;
 
-import static org.junit.Assert.assertThrows;
-
 import android.app.modes.ContextualMode;
 import android.companion.AssociationInfo;
 import android.companion.CompanionDeviceManager;
@@ -34,10 +32,17 @@ import android.os.UserHandle;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import com.android.crossdevicesync.data.SharedDataStore.Document;
+import com.android.crossdevicesync.data.dagger.TestSharedDataStoreComponent;
 import com.android.crossdevicesync.data.fake.FakeSharedDataStore;
+import com.android.crossdevicesync.data.fake.TestSharedDataStoreFactory;
+import com.android.crossdevicesync.data.storage.IStorage;
 import com.android.crossdevicesync.network.NetworkManager.Network;
 import com.android.crossdevicesync.network.fake.FakeNetworkManager.FakeRemoteDevice;
+import com.android.crossdevicesync.notification.NotificationReason;
 import com.android.crossdevicesync.services.SyncServiceComponentTestBase;
+
+import com.google.android.submerge.StorageInterface.StorageException;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -50,9 +55,11 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
     private UserHandle mUser;
     private ContextualModeSyncController mController;
     private ContextualMode mDoNotDisturbMode;
+    private TestSharedDataStoreFactory<String> mDataStoreFactory;
     private FakeSharedDataStore<String> mSharedDataStore;
-    private String mDataStoreName;
+    private IStorage mStorage;
 
+    @SuppressWarnings("unchecked")
     @Before
     public void setUp() {
         super.setUp();
@@ -68,12 +75,17 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
         mFakeNetworkManager.init();
         mFakeMetadataPublisher.init();
         mController.start();
-        mDataStoreName = DATASTORE_NAME_PREFIX + mUser.getIdentifier();
-        mSharedDataStore = mSharedDataStoreFactory.getDataStore(mDataStoreName);
+        TestSharedDataStoreComponent component =
+                mSharedDataStoreComponentBuilderWrapper.getComponent(
+                        DATASTORE_NAME_PREFIX + mUser.getIdentifier());
+        mDataStoreFactory =
+                (TestSharedDataStoreFactory<String>) component.getTestSharedDataStoreFactory();
+        mSharedDataStore = (FakeSharedDataStore<String>) mDataStoreFactory.lastDataStore();
+        mStorage = component.getStorage();
     }
 
     @Test
-    public void start_dataStoreAndNetworkInitialized() throws Exception {
+    public void start_dataStoreAndNetworkInitialized() {
         assertThat(mSharedDataStore).isNotNull();
         assertThat(mSharedDataStore.isOpen()).isTrue();
         assertThat(isDndActiveInSharedDataStore()).isFalse();
@@ -86,7 +98,7 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
     }
 
     @Test
-    public void testDndChange_writeToSharedDataStore() throws Exception {
+    public void testDndChange_writeToSharedDataStore() {
         // Turn on DND.
         mFakeContextualModeManager.addOrUpdateMode(mUser, activated(mDoNotDisturbMode));
 
@@ -114,55 +126,144 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
     }
 
     @Test
-    public void modeSyncDisabled_resourcesAreCleanedUp() {
+    public void testRemoteDndEnabled_showNotification() throws Exception {
+        // Remote turn on DND.
+        remotePutDndActiveToSharedDataStore(true);
+
+        assertThat(mFakeNotificationHelper.getShownNotifications())
+                .contains(NotificationReason.DO_NOT_DISTURB_SYNCED);
+    }
+
+    @Test
+    public void testRemoteDndDisabled_dismissNotification() throws Exception {
+        // Remote turns on DND.
+        remotePutDndActiveToSharedDataStore(true);
+
+        // Remote turns off DND.
+        remotePutDndActiveToSharedDataStore(false);
+
+        assertThat(mFakeNotificationHelper.getShownNotifications())
+                .doesNotContain(NotificationReason.DO_NOT_DISTURB_SYNCED);
+    }
+
+    @Test
+    public void testLocalDndDisabled_dismissNotification() throws Exception {
+        // Remote turns on DND.
+        remotePutDndActiveToSharedDataStore(true);
+
+        // Local turns off DND.
+        mFakeContextualModeManager.addOrUpdateMode(mUser, deactivated(mDoNotDisturbMode));
+
+        assertThat(mFakeNotificationHelper.getShownNotifications())
+                .doesNotContain(NotificationReason.DO_NOT_DISTURB_SYNCED);
+    }
+
+    @Test
+    public void modeSyncDisabled_devicesRemovedFromNetwork() {
+        addRemoteDevice(
+                /* associationId= */ 1,
+                /* syncSupported= */ true,
+                /* syncEnabled= */ true,
+                /* hasModeSyncFlag= */ true);
+        assertThat(
+                        mFakeNetworkManager
+                                .getNetwork(NETWORK_ID, mUser.getIdentifier())
+                                .getRemoteDevices())
+                .containsKey(1);
+
         mFakeContextualModeManager.setModeSyncEnabled(mUser, false);
 
-        assertThat(mSharedDataStore.isOpen()).isFalse();
-        assertThat(mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier())).isNull();
+        assertThat(mSharedDataStore.isOpen()).isTrue();
         assertThat(
                         mFakeMetadataPublisher
                                 .getMetadata(mUser.getIdentifier())
                                 .getBoolean(METADATA_CONTEXTUAL_MODE_SYNC_ENABLED))
                 .isFalse();
+        assertThat(
+                        mFakeNetworkManager
+                                .getNetwork(NETWORK_ID, mUser.getIdentifier())
+                                .getRemoteDevices())
+                .isEmpty();
     }
 
     @Test
-    public void stop_resourcesAreCleanedUp() {
+    public void modeSyncEnabled_devicesAddedToNetwork() {
+        addRemoteDevice(
+                /* associationId= */ 1,
+                /* syncSupported= */ true,
+                /* syncEnabled= */ true,
+                /* hasModeSyncFlag= */ true);
+        mFakeContextualModeManager.setModeSyncEnabled(mUser, false);
+        assertThat(
+                        mFakeNetworkManager
+                                .getNetwork(NETWORK_ID, mUser.getIdentifier())
+                                .getRemoteDevices())
+                .isEmpty();
+
+        mFakeContextualModeManager.setModeSyncEnabled(mUser, true);
+
+        assertThat(mSharedDataStore.isOpen()).isTrue();
+        assertThat(
+                        mFakeMetadataPublisher
+                                .getMetadata(mUser.getIdentifier())
+                                .getBoolean(METADATA_CONTEXTUAL_MODE_SYNC_ENABLED))
+                .isTrue();
+        assertThat(
+                        mFakeNetworkManager
+                                .getNetwork(NETWORK_ID, mUser.getIdentifier())
+                                .getRemoteDevices())
+                .containsKey(1);
+    }
+
+    @Test
+    public void stop_resourcesAreCleanedUp() throws StorageException {
         mController.stop();
 
         assertThat(mSharedDataStore.isOpen()).isFalse();
         assertThat(mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier())).isNull();
+        // Check that the storage still contains the document
+        mStorage.open();
+        assertThat(mStorage.getDocument(CONTEXTUAL_MODES_DOC_ID)).isNotNull();
     }
 
     @Test
-    public void modeSyncDisabledAndEnabled_dataStoreOpenAfterClose() throws Exception {
+    public void stop_deleteDataStore() throws StorageException {
+        mController.stop(true);
+
+        assertThat(mSharedDataStore.isOpen()).isFalse();
+        assertThat(mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier())).isNull();
+        // Check that the document is deleted.
+        mStorage.open();
+        assertThat(mStorage.getDocument(CONTEXTUAL_MODES_DOC_ID)).isNull();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    public void dndRemovedAndAdded_dataStoreOpenAfterClose() {
         // Make close async.
         mSharedDataStore.setAsync(true);
 
-        // Quickly toggle mode sync to off and on multiple times.
-        mFakeContextualModeManager.setModeSyncEnabled(mUser, false);
-        mFakeContextualModeManager.setModeSyncEnabled(mUser, true);
-        mFakeContextualModeManager.setModeSyncEnabled(mUser, false);
-        mFakeContextualModeManager.setModeSyncEnabled(mUser, true);
+        // Quickly remove and add DND mode multiple times.
+        mFakeContextualModeManager.removeMode(mUser, mDoNotDisturbMode.getId());
+        mFakeContextualModeManager.addOrUpdateMode(mUser, mDoNotDisturbMode);
+        mFakeContextualModeManager.removeMode(mUser, mDoNotDisturbMode.getId());
+        mFakeContextualModeManager.addOrUpdateMode(mUser, mDoNotDisturbMode);
 
         // Verify that data store is being closed.
         assertThat(mSharedDataStore.isOpen()).isFalse();
-        assertThat(mSharedDataStoreFactory.getDataStore(mDataStoreName))
-                .isSameInstanceAs(mSharedDataStore);
+        assertThat(mDataStoreFactory.lastDataStore()).isSameInstanceAs(mSharedDataStore);
 
         // Verify that mode change during this time will be ignored.
         mFakeContextualModeManager.addOrUpdateMode(mUser, activated(mDoNotDisturbMode));
         assertThat(mSharedDataStore.isOpen()).isFalse();
-        assertThat(mSharedDataStoreFactory.getDataStore(mDataStoreName))
-                .isSameInstanceAs(mSharedDataStore);
+        assertThat(mDataStoreFactory.lastDataStore()).isSameInstanceAs(mSharedDataStore);
 
         // Finish close.
         mSharedDataStore.setAsync(false);
 
         // Verify that data store is re-created.
-        assertThat(mSharedDataStoreFactory.getDataStore(mDataStoreName))
-                .isNotSameInstanceAs(mSharedDataStore);
-        mSharedDataStore = mSharedDataStoreFactory.getDataStore(mDataStoreName);
+        assertThat(mDataStoreFactory.lastDataStore()).isNotSameInstanceAs(mSharedDataStore);
+        mSharedDataStore = (FakeSharedDataStore<String>) mDataStoreFactory.lastDataStore();
         assertThat(mSharedDataStore.isOpen()).isTrue();
         assertThat(mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier())).isNotNull();
 
@@ -179,47 +280,31 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
                 .isTrue();
     }
 
+    @SuppressWarnings("unchecked")
     @Test
-    public void modeSyncEnabledAndDisabled_dataStoreCloseAfterOpen() throws Exception {
-        // Turn off mode sync.
-        mFakeContextualModeManager.setModeSyncEnabled(mUser, false);
+    public void dndAddedAndRemoved_dataStoreCloseAfterOpen() {
+        // Remove DND mode.
+        mFakeContextualModeManager.removeMode(mUser, mDoNotDisturbMode.getId());
         // Make init async.
-        mSharedDataStoreFactory.setDataStoresAsync(true);
+        mDataStoreFactory.setDataStoresAsync(true);
 
-        // Quickly toggle mode sync to on and off multiple times.
-        mFakeContextualModeManager.setModeSyncEnabled(mUser, true);
-        mFakeContextualModeManager.setModeSyncEnabled(mUser, false);
-        mFakeContextualModeManager.setModeSyncEnabled(mUser, true);
-        mFakeContextualModeManager.setModeSyncEnabled(mUser, false);
+        // Quickly add and remove DND multiple times.
+        mFakeContextualModeManager.addOrUpdateMode(mUser, mDoNotDisturbMode);
+        mFakeContextualModeManager.removeMode(mUser, mDoNotDisturbMode.getId());
+        mFakeContextualModeManager.addOrUpdateMode(mUser, mDoNotDisturbMode);
+        mFakeContextualModeManager.removeMode(mUser, mDoNotDisturbMode.getId());
 
         // Verify that data store is being initialized.
-        assertThat(mSharedDataStoreFactory.getDataStore(mDataStoreName))
-                .isNotSameInstanceAs(mSharedDataStore);
-        mSharedDataStore = mSharedDataStoreFactory.getDataStore(mDataStoreName);
+        assertThat(mDataStoreFactory.lastDataStore()).isNotSameInstanceAs(mSharedDataStore);
+        mSharedDataStore = (FakeSharedDataStore<String>) mDataStoreFactory.lastDataStore();
         assertThat(mSharedDataStore.isOpen()).isTrue();
         assertThat(mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier())).isNotNull();
-
-        // Verify that mode change during this time will be ignored.
-        mFakeContextualModeManager.addOrUpdateMode(mUser, activated(mDoNotDisturbMode));
-        assertThat(mSharedDataStore.isOpen()).isTrue();
-        // Accessing DND right now should throw since the shared data store is not initialized
-        // with default value yet.
-        assertThrows(Exception.class, () -> isDndActiveInSharedDataStore());
 
         // Finish init.
         mSharedDataStore.setAsync(false);
 
         // Verify that data store is closed afterwards.
-        assertThat(mSharedDataStoreFactory.getDataStore(mDataStoreName))
-                .isSameInstanceAs(mSharedDataStore);
-        assertThat(mSharedDataStore.isOpen()).isFalse();
-        assertThat(mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier())).isNull();
-
-        // Verify that mode change is ignored.
-        mFakeContextualModeManager.addOrUpdateMode(mUser, deactivated(mDoNotDisturbMode));
-        mFakeContextualModeManager.addOrUpdateMode(mUser, activated(mDoNotDisturbMode));
-        assertThat(mSharedDataStoreFactory.getDataStore(mDataStoreName))
-                .isSameInstanceAs(mSharedDataStore);
+        assertThat(mDataStoreFactory.lastDataStore()).isSameInstanceAs(mSharedDataStore);
         assertThat(mSharedDataStore.isOpen()).isFalse();
         assertThat(mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier())).isNull();
 
@@ -228,7 +313,7 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
                         mFakeMetadataPublisher
                                 .getMetadata(mUser.getIdentifier())
                                 .getBoolean(METADATA_CONTEXTUAL_MODE_SYNC_ENABLED))
-                .isFalse();
+                .isTrue();
     }
 
     @Test
@@ -245,12 +330,13 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
                 .isTrue();
     }
 
+    @SuppressWarnings("unchecked")
     @Test
-    public void dndAdded_dataStoreOpen() throws Exception {
+    public void dndAdded_dataStoreOpen() {
         mFakeContextualModeManager.removeMode(mUser, mDoNotDisturbMode.getId());
 
         mFakeContextualModeManager.addOrUpdateMode(mUser, mDoNotDisturbMode);
-        mSharedDataStore = mSharedDataStoreFactory.getDataStore(mDataStoreName);
+        mSharedDataStore = (FakeSharedDataStore<String>) mDataStoreFactory.lastDataStore();
 
         assertThat(mSharedDataStore).isNotNull();
         assertThat(mSharedDataStore.isOpen()).isTrue();
@@ -268,8 +354,15 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
         Network network = mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier());
 
         addRemoteDevice(
-                /* associationId= */ 1, /* syncSupported= */ false, /* syncEnabled= */ true);
-        addRemoteDevice(/* associationId= */ 2, /* syncSupported= */ true, /* syncEnabled= */ true);
+                /* associationId= */ 1,
+                /* syncSupported= */ false,
+                /* syncEnabled= */ true,
+                /* hasModeSyncFlag= */ true);
+        addRemoteDevice(
+                /* associationId= */ 2,
+                /* syncSupported= */ true,
+                /* syncEnabled= */ true,
+                /* hasModeSyncFlag= */ true);
 
         assertThat(network.getRemoteDevices().containsKey(1)).isFalse();
         assertThat(network.getRemoteDevices().containsKey(2)).isTrue();
@@ -279,24 +372,43 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
     public void testSyncNetwork_remoteDeviceMustEnabledModeSync() {
         Network network = mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier());
 
-        addRemoteDevice(/* associationId= */ 1, /* syncSupported= */ true, /* syncEnabled= */ true);
         addRemoteDevice(
-                /* associationId= */ 2, /* syncSupported= */ true, /* syncEnabled= */ false);
+                /* associationId= */ 1,
+                /* syncSupported= */ true,
+                /* syncEnabled= */ true,
+                /* hasModeSyncFlag= */ true);
+        addRemoteDevice(
+                /* associationId= */ 2,
+                /* syncSupported= */ true,
+                /* syncEnabled= */ false,
+                /* hasModeSyncFlag= */ true);
 
         assertThat(network.getRemoteDevices().containsKey(1)).isTrue();
         assertThat(network.getRemoteDevices().containsKey(2)).isFalse();
     }
 
-    private boolean isDndActiveInSharedDataStore() throws Exception {
-        // Transact as remote to ensure the transaction is always synchronous.
-        return mSharedDataStore
-                .transactAsRemote(
-                        CONTEXTUAL_MODES_DOC_ID,
-                        doc ->
-                                ModeSyncDocs.isModeStateActive(
-                                        doc, getManualDoNotDisturbStatePath()),
-                        REMOTE_NODE_ID)
-                .get();
+    @Test
+    public void testSyncNetwork_companionMustAddModeSyncFlag() {
+        Network network = mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier());
+
+        addRemoteDevice(
+                /* associationId= */ 1,
+                /* syncSupported= */ true,
+                /* syncEnabled= */ true,
+                /* hasModeSyncFlag= */ true);
+        addRemoteDevice(
+                /* associationId= */ 2,
+                /* syncSupported= */ true,
+                /* syncEnabled= */ true,
+                /* hasModeSyncFlag= */ false);
+
+        assertThat(network.getRemoteDevices().containsKey(1)).isTrue();
+        assertThat(network.getRemoteDevices().containsKey(2)).isFalse();
+    }
+
+    private boolean isDndActiveInSharedDataStore() {
+        Document<String> doc = mSharedDataStore.getDocumentUnchecked(CONTEXTUAL_MODES_DOC_ID);
+        return ModeSyncDocs.isModeStateActive(doc, getManualDoNotDisturbStatePath());
     }
 
     private void remotePutDndActiveToSharedDataStore(boolean active) throws Exception {
@@ -313,7 +425,10 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
     }
 
     private FakeRemoteDevice addRemoteDevice(
-            int associationId, boolean syncSupported, boolean syncEnabled) {
+            int associationId,
+            boolean syncSupported,
+            boolean syncEnabled,
+            boolean hasModeSyncFlag) {
         PersistableBundle metadata = new PersistableBundle();
         metadata.putPersistableBundle(
                 CompanionDeviceManager.FEATURE_CROSS_DEVICE_SYNC, new PersistableBundle());
@@ -321,10 +436,15 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
                 .putBoolean(METADATA_CONTEXTUAL_MODE_SYNC_SUPPORTED, syncSupported);
         metadata.getPersistableBundle(CompanionDeviceManager.FEATURE_CROSS_DEVICE_SYNC)
                 .putBoolean(METADATA_CONTEXTUAL_MODE_SYNC_ENABLED, syncEnabled);
+        int flags = 0;
+        if (hasModeSyncFlag) {
+            flags |= CompanionDeviceManager.FLAG_UNIVERSAL_MODES;
+        }
         return mFakeNetworkManager.addRemoteDevice(
                 new AssociationInfo.Builder(associationId, mContext.getUserId(), "package")
                         .setMetadata(metadata)
                         .setDisplayName("test")
+                        .setSystemDataSyncFlags(flags)
                         .build());
     }
 
