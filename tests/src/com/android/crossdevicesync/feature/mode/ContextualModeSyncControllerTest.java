@@ -21,6 +21,7 @@ import static com.android.crossdevicesync.feature.mode.ModeSyncDocs.CONTEXTUAL_M
 import static com.android.crossdevicesync.feature.mode.ModeSyncDocs.getManualDoNotDisturbStatePath;
 import static com.android.crossdevicesync.feature.mode.ModeSyncMetadata.METADATA_CONTEXTUAL_MODE_SYNC_ENABLED;
 import static com.android.crossdevicesync.feature.mode.ModeSyncMetadata.METADATA_CONTEXTUAL_MODE_SYNC_SUPPORTED;
+import static com.android.internal.util.FrameworkStatsLog.CROSS_DEVICE_SYNC_EVENT__FEATURE__FEATURE_CONTEXTUAL_MODE_SYNC;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -43,6 +44,8 @@ import com.android.crossdevicesync.notification.NotificationReason;
 import com.android.crossdevicesync.services.SyncServiceComponentTestBase;
 
 import com.google.android.submerge.StorageInterface.StorageException;
+
+import kotlin.Pair;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -89,7 +92,10 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
         assertThat(mSharedDataStore).isNotNull();
         assertThat(mSharedDataStore.isOpen()).isTrue();
         assertThat(isDndActiveInSharedDataStore()).isFalse();
-        assertThat(mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier())).isNotNull();
+        var network = mFakeNetworkManager.getNetwork(NETWORK_ID, mUser.getIdentifier());
+        assertThat(network).isNotNull();
+        assertThat(network.getFeature())
+                .isEqualTo(CROSS_DEVICE_SYNC_EVENT__FEATURE__FEATURE_CONTEXTUAL_MODE_SYNC);
         assertThat(
                         mFakeMetadataPublisher
                                 .getMetadata(mUser.getIdentifier())
@@ -130,8 +136,8 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
         // Remote turn on DND.
         remotePutDndActiveToSharedDataStore(true);
 
-        assertThat(mFakeNotificationHelper.getShownNotifications())
-                .contains(NotificationReason.DO_NOT_DISTURB_SYNCED);
+        assertThat(mFakeNotificationHelper.getShownUserNotifications())
+                .contains(new Pair<>(NotificationReason.DO_NOT_DISTURB_SYNCED, mUser));
     }
 
     @Test
@@ -142,8 +148,8 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
         // Remote turns off DND.
         remotePutDndActiveToSharedDataStore(false);
 
-        assertThat(mFakeNotificationHelper.getShownNotifications())
-                .doesNotContain(NotificationReason.DO_NOT_DISTURB_SYNCED);
+        assertThat(mFakeNotificationHelper.getShownUserNotifications())
+                .doesNotContain(new Pair<>(NotificationReason.DO_NOT_DISTURB_SYNCED, mUser));
     }
 
     @Test
@@ -154,8 +160,8 @@ public class ContextualModeSyncControllerTest extends SyncServiceComponentTestBa
         // Local turns off DND.
         mFakeContextualModeManager.addOrUpdateMode(mUser, deactivated(mDoNotDisturbMode));
 
-        assertThat(mFakeNotificationHelper.getShownNotifications())
-                .doesNotContain(NotificationReason.DO_NOT_DISTURB_SYNCED);
+        assertThat(mFakeNotificationHelper.getShownUserNotifications())
+                .doesNotContain(new Pair<>(NotificationReason.DO_NOT_DISTURB_SYNCED, mUser));
     }
 
     @Test

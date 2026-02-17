@@ -29,13 +29,16 @@ import com.android.crossdevicesync.common.ContextualModeManagerProxy;
 import com.android.crossdevicesync.common.ContextualModeManagerProxyImpl;
 import com.android.crossdevicesync.common.DefaultThreadChecker;
 import com.android.crossdevicesync.common.DelayedExecutor;
+import com.android.crossdevicesync.common.DeviceUtils;
+import com.android.crossdevicesync.common.DeviceUtilsImpl;
+import com.android.crossdevicesync.common.FrameworkStatsLogProxy;
+import com.android.crossdevicesync.common.FrameworkStatsLogProxyImpl;
 import com.android.crossdevicesync.common.HandlerDelayedExecutorImpl;
 import com.android.crossdevicesync.common.ThreadChecker;
-import com.android.crossdevicesync.common.WatchChecker;
-import com.android.crossdevicesync.common.WatchCheckerImpl;
 import com.android.crossdevicesync.dagger.qualifier.Background;
 import com.android.crossdevicesync.dagger.qualifier.Main;
-import com.android.crossdevicesync.notification.dagger.NotificationModule;
+import com.android.crossdevicesync.notification.NotificationManagerProxy;
+import com.android.crossdevicesync.notification.NotificationManagerProxyImpl;
 import com.android.crossdevicesync.user.UserHelper;
 import com.android.crossdevicesync.user.UserHelperImpl;
 
@@ -49,7 +52,7 @@ import java.util.concurrent.Executors;
 import javax.inject.Singleton;
 
 /** Dagger module for the {@link ApplicationComponent}. */
-@Module(includes = {NotificationModule.class})
+@Module
 public abstract class ApplicationModule {
     private static final String DEFAULT_SHARED_PREFS_FILE_NAME = "cross_device_sync_prefs";
 
@@ -119,7 +122,7 @@ public abstract class ApplicationModule {
 
     @Binds
     @Singleton
-    abstract WatchChecker bindsWatchChecker(WatchCheckerImpl watchChecker);
+    abstract DeviceUtils bindsWatchChecker(DeviceUtilsImpl watchChecker);
 
     @Binds
     @Singleton
@@ -128,4 +131,13 @@ public abstract class ApplicationModule {
     @Binds
     @Singleton
     abstract ThreadChecker bindsThreadChecker(DefaultThreadChecker checker);
+
+    @Binds
+    @Singleton
+    abstract NotificationManagerProxy bindsNotificationManagerProxy(
+            NotificationManagerProxyImpl impl);
+
+    @Binds
+    @Singleton
+    abstract FrameworkStatsLogProxy bindsFrameworkStatsLogProxy(FrameworkStatsLogProxyImpl impl);
 }

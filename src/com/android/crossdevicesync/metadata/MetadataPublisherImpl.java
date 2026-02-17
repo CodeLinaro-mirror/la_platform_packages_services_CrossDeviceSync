@@ -15,6 +15,8 @@
  */
 package com.android.crossdevicesync.metadata;
 
+import static com.android.internal.util.FrameworkStatsLog.CROSS_DEVICE_SYNC_EVENT__FEATURE__FEATURE_METADATA;
+
 import android.companion.CompanionDeviceManager;
 import android.content.SharedPreferences;
 import android.os.PersistableBundle;
@@ -146,7 +148,12 @@ public class MetadataPublisherImpl
         // Need a different network id for USER_ALL since it cannot share the same id with per-user
         // network.
         String networkId = userId == UserHandle.USER_ALL ? NETWORK_ID_USER_ALL : NETWORK_ID;
-        network = mNetworkManager.createNetworkForUser(userId, networkId, device -> true);
+        network =
+                mNetworkManager.createNetworkForUser(
+                        userId,
+                        networkId,
+                        CROSS_DEVICE_SYNC_EVENT__FEATURE__FEATURE_METADATA,
+                        device -> true);
         mUserNetworks.put(userId, network);
         network.registerListener(mMainExecutor, this);
         return network;
@@ -161,17 +168,19 @@ public class MetadataPublisherImpl
     public void onDeviceChanged(RemoteDevice device) {
         int userId = device.getUserId();
         synchronized (mLock) {
-            if (mUserBroadcastMessages.containsKey(userId)) {
+            if (mUserBroadcastMessages.containsKey(userId)
+                    || mUserBroadcastMessages.containsKey(UserHandle.USER_ALL)) {
                 // Already entered broadcast phase for user. No need to send unicast ping.
                 return;
             }
-            if (getLastModifiedTimestampForUser(device.getUserId())
-                    <= device.getAssociationInfoCache().getMetadataSentTimestamp()) {
-                // Already sent metadata to the remote device. Nothing to do.
-                return;
+            long lastSentTimestamp = device.getAssociationInfoCache().getMetadataSentTimestamp();
+            if (getLastModifiedTimestampForUser(device.getUserId()) > lastSentTimestamp) {
+                // Send unicast ping to the target device for pushing user metadata.
+                unicastPingLocked(userId, device.getAssociationId());
+            } else if (getLastModifiedTimestampForUser(UserHandle.USER_ALL) > lastSentTimestamp) {
+                // Send unicast ping to the target device for pushing USER_ALL metadata.
+                unicastPingLocked(UserHandle.USER_ALL, device.getAssociationId());
             }
-            // Send unicast ping to the target device for pushing metadata.
-            unicastPingLocked(userId, device.getAssociationId());
         }
     }
 
@@ -235,11 +244,6 @@ public class MetadataPublisherImpl
                         Network.MESSAGE_FLAG_SCANNING_IF_NOT_PRESENT | Network.MESSAGE_FLAG_STICKY);
         mUserBroadcastMessages.put(userId, msgId);
         Log.i(TAG, "Pinging all associations owned by user " + userId + " for metadata push.");
-    }
-
-    @Override
-    public void onUserAdded(UserHandle user) {
-        // Ignore.
     }
 
     @Override
@@ -352,13 +356,12 @@ public class MetadataPublisherImpl
                     // Unchanged.
                     continue;
                 }
+                long now = mClock.currentTimeMillis();
                 mCompanionDeviceManager.setLocalMetadata(
                         userId, CompanionDeviceManager.FEATURE_CROSS_DEVICE_SYNC, bundle);
                 mSharedPreferences
                         .edit()
-                        .putLong(
-                                LAST_METADATA_UPDATE_TIMESTAMP_PREFIX + userId,
-                                mClock.currentTimeMillis())
+                        .putLong(LAST_METADATA_UPDATE_TIMESTAMP_PREFIX + userId, now)
                         .apply();
                 broadcastPingLocked(userId);
             }

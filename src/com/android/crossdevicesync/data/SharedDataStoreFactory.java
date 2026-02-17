@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 The Android Open Source Project
+ * Copyright (C) 2026 The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -13,11 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.crossdevicesync.data
 
-/** A testable interface for creating new [SharedDataStore] instances. */
-interface SharedDataStoreFactory<T> {
+package com.android.crossdevicesync.data;
 
-    /** Create a new instance of [SharedDataStore] */
-    fun create(): SharedDataStore<T>
+import android.annotation.NonNull;
+
+/**
+ * A testable interface for creating new {@link SharedDataStore} instances.
+ *
+ * @param <T> The type of the data stored in the data store.
+ */
+public interface SharedDataStoreFactory<T> {
+
+    /** Create a new instance of {@link SharedDataStore} */
+    @NonNull
+    SharedDataStore<T> create();
 }

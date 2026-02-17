@@ -24,12 +24,11 @@ import com.android.crossdevicesync.common.DelayedExecutor;
 import com.android.crossdevicesync.common.fake.FakeClock;
 import com.android.crossdevicesync.common.fake.FakeCompanionDeviceManagerProxy;
 import com.android.crossdevicesync.common.fake.FakeContextualModeManager;
+import com.android.crossdevicesync.common.fake.FakeDeviceUtils;
+import com.android.crossdevicesync.common.fake.FakeFrameworkStatsLogProxy;
 import com.android.crossdevicesync.common.fake.FakeResources;
-import com.android.crossdevicesync.common.fake.FakeWatchChecker;
 import com.android.crossdevicesync.dagger.TestApplicationComponent;
 import com.android.crossdevicesync.dagger.qualifier.Main;
-import com.android.crossdevicesync.notification.NotificationHelperImpl;
-import com.android.crossdevicesync.notification.fake.FakeNotificationHelper;
 import com.android.crossdevicesync.notification.fake.FakeNotificationManagerProxy;
 import com.android.crossdevicesync.user.fake.FakeUserHelper;
 
@@ -46,16 +45,15 @@ public abstract class ApplicationComponentTestBase {
     @Inject protected BootReceiver mBootReceiver;
     @Inject protected FakeCompanionDeviceManagerProxy mFakeCompanionDeviceManagerProxy;
     @Inject protected FakeNotificationManagerProxy mFakeNotificationManagerProxy;
-    @Inject protected FakeNotificationHelper mFakeNotificationHelper;
-    @Inject protected NotificationHelperImpl mNotificationHelperImpl;
     @Inject @Main protected Executor mMainExecutor;
     @Inject protected FakeClock mFakeClock;
     @Inject @Main protected DelayedExecutor mDelayedExecutor;
-    @Inject protected FakeWatchChecker mFakeWatchChecker;
+    @Inject protected FakeDeviceUtils mFakeDeviceUtil;
     @Inject protected SharedPreferences mSharedPreferences;
     @Inject protected FakeUserHelper mFakeUserHelper;
     @Inject protected FakeContextualModeManager mFakeContextualModeManager;
     @Inject protected FakeResources mFakeResources;
+    @Inject protected FakeFrameworkStatsLogProxy mFakeFrameworkStatsLogProxy;
 
     public void setUp() {
         mContext = ApplicationProvider.getApplicationContext();
@@ -66,5 +64,6 @@ public abstract class ApplicationComponentTestBase {
         // Clear shared preferences
         mSharedPreferences.edit().clear().commit();
         mFakeResources.reset();
+        mFakeFrameworkStatsLogProxy.clear();
     }
 }
