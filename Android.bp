@@ -13,6 +13,7 @@
 // limitations under the License.
 
 package {
+    default_team: "trendy_team_wear_wear_frameworks",
     default_applicable_licenses: [
         "packages_services_CrossDeviceSync_license",
     ],
@@ -29,6 +30,15 @@ license {
     ],
 }
 
+filegroup {
+    name: "CrossDeviceSync-srcs",
+    srcs: [
+        "src/**/*.java",
+        "src/**/*.proto",
+    ],
+    visibility: ["//packages/services/CrossDeviceSync/lib"],
+}
+
 android_library {
     name: "CrossDeviceSync-res",
     use_resource_processor: true,
@@ -41,7 +51,12 @@ android_app {
     defaults: ["platform_app_defaults"],
     certificate: "platform",
     privileged: true,
-    srcs: ["src/**/*.java"],
+    srcs: [
+        ":CrossDeviceSync-srcs",
+    ],
+    proto: {
+        type: "stream",
+    },
     static_libs: [
         "CrossDeviceSync-res",
         "com_android_crossdevicesync_flags_lib",
@@ -61,8 +76,10 @@ android_app {
     optimize: {
         optimize: true,
         optimized_shrink_resources: true,
+        obfuscate: true,
         proguard_flags_files: ["proguard.flags"],
     },
+    flags_packages: ["com_android_crossdevicesync_flags"],
 }
 
 android_test {
@@ -70,10 +87,13 @@ android_test {
     defaults: ["platform_app_defaults"],
     certificate: "platform",
     srcs: [
-        "src/**/*.java",
+        ":CrossDeviceSync-srcs",
         "tests/src/**/*.java",
         "tests/src/**/*.kt",
     ],
+    proto: {
+        type: "stream",
+    },
     static_libs: [
         "CrossDeviceSync-res",
         "androidx.annotation_annotation",
@@ -95,5 +115,4 @@ android_test {
     test_suites: ["device-tests"],
     test_config: "tests/AndroidTest.xml",
     manifest: "tests/AndroidManifest.xml",
-    additional_manifests: ["AndroidManifest.xml"],
 }
