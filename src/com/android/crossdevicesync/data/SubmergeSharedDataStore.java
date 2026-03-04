@@ -27,6 +27,7 @@ import android.annotation.Nullable;
 import android.os.Trace;
 import android.util.Log;
 
+import com.android.crossdevicesync.common.DebugConfig;
 import com.android.crossdevicesync.common.FrameworkStatsLogProxy;
 import com.android.crossdevicesync.data.model.DocumentMetadata;
 import com.android.crossdevicesync.data.model.NetworkMessage;
@@ -66,7 +67,7 @@ import java.util.stream.Collectors;
  */
 public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkListener {
     private static final String TAG = "SubmergeSharedDataStore";
-    private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
+    private static final boolean DEBUG = DebugConfig.DEBUG_DATA_STORE;
 
     // The data store is not initialized.
     private static final int STATE_UNINITIALIZED = 0;
@@ -506,7 +507,7 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
         byte[] responseVersionVector = null;
         boolean broadcastedVersion = false;
         if (networkMessage.docUpdate().length > 0) {
-            Log.d(TAG, "Received network update for " + getDebugDocIdentityString(docId));
+            Log.i(TAG, "Received network update for " + getDebugDocIdentityString(docId));
             boolean remoteChangeSynced = false;
             try {
                 List<String> changedPaths =
@@ -543,7 +544,7 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
             }
         }
         if (networkMessage.docVersion().length > 0) {
-            Log.d(TAG, "Received version vector for " + getDebugDocIdentityString(docId));
+            Log.i(TAG, "Received version vector for " + getDebugDocIdentityString(docId));
             try (VersionVector otherVersion =
                             VersionVector.fromByteArray(networkMessage.docVersion());
                     VersionVector myVersion = submergeDataStore.getDocumentVersion(docId)) {
@@ -627,13 +628,35 @@ public class SubmergeSharedDataStore<T> implements SharedDataStore<T>, NetworkLi
         if (docUpdate == null && version == null) {
             throw new IllegalArgumentException("Must have a docUpdate or version.");
         }
-        return new NetworkMessage(
-                        docId,
-                        senderNodeId,
-                        receiverNodeId == null ? "" : receiverNodeId,
-                        version == null ? new byte[0] : version,
-                        docUpdate == null ? new byte[0] : docUpdate)
-                .toByteArray();
+        byte[] encodedMessage =
+                new NetworkMessage(
+                                docId,
+                                senderNodeId,
+                                receiverNodeId == null ? "" : receiverNodeId,
+                                version == null ? new byte[0] : version,
+                                docUpdate == null ? new byte[0] : docUpdate)
+                        .toByteArray();
+        if (DEBUG) {
+            int docUpdateLen = docUpdate == null ? 0 : docUpdate.length;
+            int versionLen = version == null ? 0 : version.length;
+            int receiverNodeIdLen = receiverNodeId == null ? 0 : receiverNodeId.length();
+            Log.d(
+                    TAG,
+                    "encodeMessage: docUpdateLen="
+                            + docUpdateLen
+                            + ", versionLen="
+                            + versionLen
+                            + ", docIdLen="
+                            + docId.length()
+                            + ", senderNodeIdLen="
+                            + senderNodeId.length()
+                            + ", receiverNodeIdLen="
+                            + receiverNodeIdLen
+                            + ", encodedMessageLen="
+                            + encodedMessage.length
+                            + ".");
+        }
+        return encodedMessage;
     }
 
     @Override
