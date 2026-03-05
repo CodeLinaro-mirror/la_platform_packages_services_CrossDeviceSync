@@ -17,14 +17,14 @@ package com.android.crossdevicesync.data;
 
 import static java.util.Objects.requireNonNull;
 
+import android.annotation.Nullable;
 import android.util.ArrayMap;
 import android.util.Log;
 
-import androidx.annotation.Nullable;
-import androidx.annotation.VisibleForTesting;
-
 import com.android.crossdevicesync.common.SmartAutoClosable;
-import com.android.crossdevicesync.data.proto.DocMetadata;
+import com.android.crossdevicesync.data.model.DocumentMetadata;
+import com.android.crossdevicesync.data.model.DocumentMetadata.RecordMetadata;
+import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.FunctionalUtils.ThrowingBiConsumer;
 import com.android.internal.util.FunctionalUtils.ThrowingConsumer;
 import com.android.internal.util.FunctionalUtils.ThrowingSupplier;
@@ -67,7 +67,8 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
     @VisibleForTesting final DocumentTransaction<T> mTransaction;
     private final String mLocalDeviceNodeId;
     private final Map<String, WeakReference<SubmergeRecord>> mSubmergeRecordRefs = new ArrayMap<>();
-    private final DocMetadata.DocumentMetadata.Builder mDocMetadata;
+    private final Map<String, RecordMetadata> mRecordMetadataMap = new HashMap<>();
+    private int mSchemaVersion;
     private volatile boolean mClosed;
 
     SubmergeDocument(
@@ -75,13 +76,15 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
             String docId,
             DocumentTransaction<T> transaction,
             String localDeviceNodeId,
-            DocMetadata.DocumentMetadata docMetadata) {
+            DocumentMetadata docMetadata) {
         mDataStoreName = dataStoreName;
         mDocId = docId;
         mTransaction = transaction;
         mLocalDeviceNodeId = localDeviceNodeId;
-        // Get builder so that this becomes mutable.
-        mDocMetadata = docMetadata.toBuilder();
+        mSchemaVersion = docMetadata.schemaVersion();
+        for (RecordMetadata metadata : docMetadata.recordMetadataList()) {
+            mRecordMetadataMap.put(metadata.path(), metadata);
+        }
     }
 
     @Override
@@ -91,12 +94,12 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
 
     @Override
     public int getSchemaVersion() {
-        return getMetaData().getSchemaVersion();
+        return getMetaData().schemaVersion();
     }
 
     void setSchemaVersion(int version) {
         requireDocumentOpen();
-        mDocMetadata.setSchemaVersion(version);
+        mSchemaVersion = version;
     }
 
     @Nullable
@@ -142,7 +145,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
                     SubmergeRegister<T> r = (SubmergeRegister<T>) node;
                     boolean changed = !Objects.equals(r.get(), data);
                     r.set(data);
-                    if (changed || getRecordMetadata(normalizedPath) == null) {
+                    if (changed || mRecordMetadataMap.get(normalizedPath) == null) {
                         setPathLastModifiedByLocalDevice(normalizedPath, true);
                     }
                 });
@@ -157,7 +160,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
                 node -> {
                     SubmergeVectorData<T> v = (SubmergeVectorData<T>) node;
                     boolean changed = v.set(data);
-                    if (changed || getRecordMetadata(normalizedPath) == null) {
+                    if (changed || mRecordMetadataMap.get(normalizedPath) == null) {
                         setPathLastModifiedByLocalDevice(normalizedPath, true);
                     }
                 });
@@ -200,7 +203,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
         }
         mClosed = true;
         // Close all records, then close transaction.
-        try (mTransaction) {
+        try (DocumentTransaction<T> transaction = mTransaction) {
             mSubmergeRecordRefs
                     .values()
                     .forEach(
@@ -297,7 +300,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
             }
         }
         // Remove all metadata under the path.
-        List<DocMetadata.RecordMetadata> removed = removeMatchedRecordMetadata(normalizedPath);
+        List<RecordMetadata> removed = removeMatchedRecordMetadata(normalizedPath);
         // Close all open records under the path.
         Iterator<WeakReference<SubmergeRecord>> iterator = mSubmergeRecordRefs.values().iterator();
         while (iterator.hasNext()) {
@@ -307,8 +310,8 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
             }
             iterator.remove();
         }
-        for (DocMetadata.RecordMetadata metadata : removed) {
-            logInfo("removed record: " + getDebugStringForPath(metadata.getPath()));
+        for (RecordMetadata metadata : removed) {
+            logInfo("removed record: " + getDebugStringForPath(metadata.path()));
         }
     }
 
@@ -394,43 +397,20 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
     }
 
     private void setPathLastModifiedByLocalDevice(String path, boolean lastModifiedByLocalDevice) {
-        DocMetadata.RecordMetadata recordMetadata =
-                DocMetadata.RecordMetadata.newBuilder()
-                        .setPath(path)
-                        .setLastModifiedByLocalDevice(lastModifiedByLocalDevice)
-                        .build();
-        updateRecordMetaData(recordMetadata);
+        RecordMetadata recordMetadata = new RecordMetadata(path, lastModifiedByLocalDevice);
+        mRecordMetadataMap.put(recordMetadata.path(), recordMetadata);
     }
 
-    private void updateRecordMetaData(DocMetadata.RecordMetadata recordMetadata) {
-        removeMatchedRecordMetadata(recordMetadata.getPath());
-        mDocMetadata.addRecordMetadata(recordMetadata);
-    }
-
-    @Nullable
-    private DocMetadata.RecordMetadata getRecordMetadata(String path) {
-        for (DocMetadata.RecordMetadata recordMetadata : mDocMetadata.getRecordMetadataList()) {
-            if (recordMetadata.getPath().equals(path)) {
-                return recordMetadata;
-            }
-        }
-        return null;
-    }
-
-    private DocMetadata.RecordMetadata getOrCreateRecordMetadata(String path) {
-        DocMetadata.RecordMetadata metadata = getRecordMetadata(path);
+    private RecordMetadata getOrCreateRecordMetadata(String path) {
+        RecordMetadata metadata = mRecordMetadataMap.get(path);
         if (metadata != null) {
             return metadata;
         }
         // We always explicitly set the "last modified by local device" bit when we create a record.
         // If we have a record but don't have a metadata, it's assumed to be created by a remote
         // device.
-        metadata =
-                DocMetadata.RecordMetadata.newBuilder()
-                        .setPath(path)
-                        .setLastModifiedByLocalDevice(false)
-                        .build();
-        mDocMetadata.addRecordMetadata(metadata);
+        metadata = new RecordMetadata(path, false);
+        mRecordMetadataMap.put(path, metadata);
         return metadata;
     }
 
@@ -439,15 +419,16 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
      *
      * @return a list of removed metadata instances.
      */
-    private List<DocMetadata.RecordMetadata> removeMatchedRecordMetadata(String pathPrefix) {
-        List<DocMetadata.RecordMetadata> removed = new ArrayList<>();
-        List<DocMetadata.RecordMetadata> metadataList = mDocMetadata.getRecordMetadataList();
-        for (int i = metadataList.size() - 1; i >= 0; i--) {
-            DocMetadata.RecordMetadata metadata = metadataList.get(i);
-            if (metadata.getPath().startsWith(pathPrefix)) {
-                mDocMetadata.removeRecordMetadata(i);
+    private List<RecordMetadata> removeMatchedRecordMetadata(String pathPrefix) {
+        List<RecordMetadata> removed = new ArrayList<>();
+        Iterator<Map.Entry<String, RecordMetadata>> iterator =
+                mRecordMetadataMap.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<String, RecordMetadata> entry = iterator.next();
+            if (entry.getKey().startsWith(pathPrefix)) {
+                removed.add(entry.getValue());
+                iterator.remove();
             }
-            removed.add(metadata);
         }
         return removed;
     }
@@ -590,7 +571,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
                     findSubmergeNodeRecursive(root.unwrap(), normalizedKeys(path));
             if (result == root.unwrap()) {
                 // Do not close root if it's the target node.
-                root.setkeepOpen(true);
+                root.setKeepOpen(true);
             }
             return result;
         }
@@ -618,7 +599,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
             SubmergeDataType<T> result = findSubmergeNodeRecursive(child, path);
             if (result == child) {
                 // Do not close child if it's the target node.
-                closeable.setkeepOpen(true);
+                closeable.setKeepOpen(true);
             }
             return result;
         }
@@ -642,7 +623,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
         try (SmartAutoClosable<?> closable = new SmartAutoClosable<>(root)) {
             SubmergeDataType<T> result = findOrCreateLeafRecursive(root, keys, nodeCreator);
             if (result == root) {
-                closable.setkeepOpen(true);
+                closable.setKeepOpen(true);
             }
             return result;
         }
@@ -699,7 +680,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
             SubmergeDataType<T> result = findOrCreateLeafRecursive(child, path, nodeCreator);
             if (result == child) {
                 // Keep the object open if it's the target.
-                closeable.setkeepOpen(true);
+                closeable.setKeepOpen(true);
             }
             return result;
         }
@@ -723,7 +704,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
                             + key
                             + "\"");
             root.setChild(key, requireNonNull(node.unwrap()));
-            node.setkeepOpen(true);
+            node.setKeepOpen(true);
             return node.unwrap();
         }
     }
@@ -738,7 +719,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
                 new SmartAutoClosable<>(nodeCreator.getOrThrow())) {
             logDebug("getOrCreateRoot: inserting root node " + node.unwrap());
             mTransaction.setRoot(requireNonNull(node.unwrap()));
-            node.setkeepOpen(true);
+            node.setKeepOpen(true);
             return node.unwrap();
         }
     }
@@ -762,10 +743,6 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
         Log.i(TAG, getDebugIdentityString() + " - " + message);
     }
 
-    private void logWarning(String message) {
-        Log.w(TAG, getDebugIdentityString() + " - " + message);
-    }
-
     private void requireDocumentOpen() {
         if (mClosed) {
             throw new IllegalStateException(getDebugIdentityString() + " - document is closed.");
@@ -775,14 +752,14 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
     public void commitTransaction() throws TransactionException {
         requireDocumentOpen();
         // Always close self regardless of if transaction succeeded or failed.
-        try (this) {
+        try (SubmergeDocument<T> document = this) {
             mTransaction.commit();
         }
     }
 
-    public DocMetadata.DocumentMetadata getMetaData() {
+    public DocumentMetadata getMetaData() {
         requireDocumentOpen();
-        return mDocMetadata.build();
+        return new DocumentMetadata(mSchemaVersion, new ArrayList<>(mRecordMetadataMap.values()));
     }
 
     private abstract class SubmergeRecord implements AutoCloseable {
@@ -806,7 +783,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
 
         public SharedDataStore.Metadata getMetadata() {
             requireRecordOpen();
-            return new RecordMetadata(getOrCreateRecordMetadata(mPath));
+            return new RecordMetadataWrapper(getOrCreateRecordMetadata(mPath));
         }
 
         protected void requireRecordOpen() {
@@ -878,16 +855,16 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
         }
     }
 
-    private static class RecordMetadata implements SharedDataStore.Metadata {
-        private final DocMetadata.RecordMetadata mMetadata;
+    private static class RecordMetadataWrapper implements SharedDataStore.Metadata {
+        private final RecordMetadata mMetadata;
 
-        RecordMetadata(DocMetadata.RecordMetadata metadata) {
+        RecordMetadataWrapper(RecordMetadata metadata) {
             this.mMetadata = metadata;
         }
 
         @Override
         public boolean isLastModifiedByLocalDevice() {
-            return mMetadata.getLastModifiedByLocalDevice();
+            return mMetadata.lastModifiedByLocalDevice();
         }
     }
 }

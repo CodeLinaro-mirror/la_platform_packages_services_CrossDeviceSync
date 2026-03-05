@@ -19,6 +19,7 @@ import static com.android.crossdevicesync.common.Utils.toIntArray;
 
 import static java.util.Objects.requireNonNull;
 
+import android.annotation.Nullable;
 import android.companion.ActionRequest;
 import android.companion.ActionResult;
 import android.content.Context;
@@ -27,17 +28,12 @@ import android.util.ArraySet;
 import android.util.IndentingPrintWriter;
 import android.util.Log;
 
-import androidx.annotation.GuardedBy;
-import androidx.annotation.Nullable;
-import androidx.annotation.VisibleForTesting;
-
 import com.android.crossdevicesync.common.Clock;
 import com.android.crossdevicesync.common.CompanionDeviceManagerProxy;
 import com.android.crossdevicesync.common.DelayedExecutor;
 import com.android.crossdevicesync.common.Dumpable;
-import com.android.crossdevicesync.dagger.qualifier.Main;
-import com.android.crossdevicesync.network.dagger.qualifier.NetworkLock;
-import com.android.crossdevicesync.services.dagger.SyncServiceSingleton;
+import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -49,10 +45,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-import javax.inject.Inject;
-
 /** Implementation of {@link CompanionActionController}. */
-@SyncServiceSingleton
 public class CompanionActionControllerImpl implements CompanionActionController {
     private static final String TAG = "CompanionActionCtrl";
     private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
@@ -77,14 +70,13 @@ public class CompanionActionControllerImpl implements CompanionActionController 
     @GuardedBy("mLock")
     private long mNextInvalidationTime = Long.MAX_VALUE;
 
-    @Inject
-    CompanionActionControllerImpl(
-            @NetworkLock Object lock,
+    public CompanionActionControllerImpl(
+            Object networkLock,
             Context context,
             CompanionDeviceManagerProxy companionDeviceManager,
-            @Main DelayedExecutor mainExecutor,
+            DelayedExecutor mainExecutor,
             Clock clock) {
-        mLock = lock;
+        mLock = networkLock;
         mPackageName = context.getPackageName();
         mCompanionDeviceManager = companionDeviceManager;
         mMainExecutor = mainExecutor;

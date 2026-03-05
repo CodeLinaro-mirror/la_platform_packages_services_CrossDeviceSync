@@ -33,8 +33,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
 
-import javax.inject.Inject;
-
 /** Configuration for notifications. */
 public class NotificationConfig {
     private static final String APM_SYNC_NOTIFICATION_CHANNEL_ID = "apm_sync_channel";
@@ -45,7 +43,6 @@ public class NotificationConfig {
 
     final Map<String, Notification> mNotificationMap;
 
-    @Inject
     public NotificationConfig(Context context, DeviceUtils deviceUtils) {
         mContext = context;
         mDeviceUtils = deviceUtils;
@@ -113,7 +110,7 @@ public class NotificationConfig {
     }
 
     private android.app.Notification createDndSyncedAndroidNotification() {
-        return new android.app.Notification.Builder(mContext, "dnd_sync_channel")
+        return new android.app.Notification.Builder(mContext, DND_SYNC_NOTIFICATION_CHANNEL_ID)
                 .setContentTitle(
                         mContext.getString(R.string.do_not_disturb_sync_notification_title))
                 .setContentText(
