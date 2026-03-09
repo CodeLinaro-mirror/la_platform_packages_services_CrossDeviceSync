@@ -31,13 +31,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.crossdevicesync.data.DocumentSchemaInfo
 import com.android.crossdevicesync.data.SchemaProvider
 import com.android.crossdevicesync.data.SharedDataStore.MutableDocument
-import com.android.crossdevicesync.data.SharedDataStoreComponentTestBase
-import com.android.crossdevicesync.feature.airplanemode.AirplaneModeSyncManager.Companion.APM_ENABLED_PATH
-import com.android.crossdevicesync.feature.airplanemode.AirplaneModeSyncManager.Companion.APM_SYNC_SUPPORTED
-import com.android.crossdevicesync.feature.airplanemode.AirplaneModeSyncManager.Companion.toAirplaneModeState
+import com.android.crossdevicesync.data.SharedDataStoreTestBase
+import com.android.crossdevicesync.feature.airplanemode.AirplaneModeSyncManager.APM_ENABLED_PATH
+import com.android.crossdevicesync.feature.airplanemode.AirplaneModeSyncManager.APM_SYNC_SUPPORTED
 import com.android.crossdevicesync.network.fake.FakeNetworkManager.FakeRemoteDevice
-import com.android.crossdevicesync.notification.NotificationReason.Companion.AIRPLANE_MODE_SYNCED
-import com.android.crossdevicesync.services.SyncServiceComponentTestBase
+import com.android.crossdevicesync.notification.NotificationReason.AIRPLANE_MODE_SYNCED
+import com.android.crossdevicesync.services.SyncServiceTestBase
 import com.android.internal.R
 import com.android.internal.util.FrameworkStatsLog.CROSS_DEVICE_SYNC_EVENT__FEATURE__FEATURE_AIRPLANE_MODE_SYNC
 import com.android.server.connectivity.Flags
@@ -50,7 +49,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class AirplaneModeSyncManagerTest : SyncServiceComponentTestBase() {
+class AirplaneModeSyncManagerTest : SyncServiceTestBase() {
     @get:Rule val setFlagsRule: SetFlagsRule = SetFlagsRule()
 
     private lateinit var mRemoteDeviceContext: RemoteDeviceContext
@@ -59,9 +58,9 @@ class AirplaneModeSyncManagerTest : SyncServiceComponentTestBase() {
     override fun useRealSharedDataStoreImpl() = true
 
     @Before
-    override fun setUp() {
-        super.setUp()
+    fun setUp() {
         mFakeResources.overrideResource(R.bool.config_supportAirplaneModeSync, true)
+        initializeAirplaneModeSyncManager()
         mFakeNetworkManager.init()
         mFakeMetadataPublisher.init()
         mRemoteDeviceContext = RemoteDeviceContext()
@@ -242,6 +241,16 @@ class AirplaneModeSyncManagerTest : SyncServiceComponentTestBase() {
     @Test
     @DisableFlags(Flags.FLAG_SYNC_AIRPLANE_MODE_WITH_WATCHES)
     fun testInit_flagDisabled_doesNothing() {
+        initializeAirplaneModeSyncManager()
+        mAirplaneModeSyncManager.init()
+        assertThat(mFakeMetadataPublisher.getMetadata(USER_ALL).isEmpty).isTrue()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SYNC_AIRPLANE_MODE_WITH_WATCHES)
+    fun testInit_configDisabled_doesNothing() {
+        mFakeResources.overrideResource(R.bool.config_supportAirplaneModeSync, false)
+        initializeAirplaneModeSyncManager()
         mAirplaneModeSyncManager.init()
         assertThat(mFakeMetadataPublisher.getMetadata(USER_ALL).isEmpty).isTrue()
     }
@@ -249,6 +258,16 @@ class AirplaneModeSyncManagerTest : SyncServiceComponentTestBase() {
     @Test
     @DisableFlags(Flags.FLAG_SYNC_AIRPLANE_MODE_WITH_WATCHES)
     fun testDestroy_flagDisabled_doesNothing() {
+        initializeAirplaneModeSyncManager()
+        // No exception should be thrown.
+        mAirplaneModeSyncManager.destroy()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SYNC_AIRPLANE_MODE_WITH_WATCHES)
+    fun testDestroy_configDisabled_doesNothing() {
+        mFakeResources.overrideResource(R.bool.config_supportAirplaneModeSync, false)
+        initializeAirplaneModeSyncManager()
         // No exception should be thrown.
         mAirplaneModeSyncManager.destroy()
     }
@@ -256,6 +275,20 @@ class AirplaneModeSyncManagerTest : SyncServiceComponentTestBase() {
     @Test
     @DisableFlags(Flags.FLAG_SYNC_AIRPLANE_MODE_WITH_WATCHES)
     fun testDump_flagDisabled_doesNothing() {
+        initializeAirplaneModeSyncManager()
+        val stringWriter = StringWriter()
+        val pw = IndentingPrintWriter(stringWriter, "  ")
+
+        mAirplaneModeSyncManager.dump(pw)
+
+        assertThat(stringWriter.toString()).isEmpty()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SYNC_AIRPLANE_MODE_WITH_WATCHES)
+    fun testDump_configDisabled_doesNothing() {
+        mFakeResources.overrideResource(R.bool.config_supportAirplaneModeSync, false)
+        initializeAirplaneModeSyncManager()
         val stringWriter = StringWriter()
         val pw = IndentingPrintWriter(stringWriter, "  ")
 
@@ -412,15 +445,6 @@ class AirplaneModeSyncManagerTest : SyncServiceComponentTestBase() {
 
     @Test
     @EnableFlags(Flags.FLAG_SYNC_AIRPLANE_MODE_WITH_WATCHES)
-    fun testInit_configIsNotSupported_publishesNotSupported() {
-        mFakeResources.overrideResource(R.bool.config_supportAirplaneModeSync, false)
-        mAirplaneModeSyncManager.init()
-        assertThat(mFakeMetadataPublisher.getMetadata(USER_ALL).getBoolean(APM_SYNC_SUPPORTED))
-            .isFalse()
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_SYNC_AIRPLANE_MODE_WITH_WATCHES)
     fun testOnAirplaneModeSyncEnabledStateChanged_enabled_remoteChangeUpdatesLocal() {
         // Start with sync disabled.
         setAirplaneModeSyncEnabled(false)
@@ -568,7 +592,7 @@ class AirplaneModeSyncManagerTest : SyncServiceComponentTestBase() {
     }
 
     private fun isAirplaneModeOn(): Boolean {
-        return mFakeAirplaneModeController.isAirplaneModeEnabled()
+        return mFakeAirplaneModeController.isAirplaneModeEnabled
     }
 
     private fun setAirplaneModeSyncEnabled(enabled: Boolean) {
@@ -577,14 +601,15 @@ class AirplaneModeSyncManagerTest : SyncServiceComponentTestBase() {
 
     private fun setRemoteAirplaneModeEnabled(enabled: Boolean) {
         transactRemoteDataStore { doc ->
-            doc.putData(APM_ENABLED_PATH, enabled.toAirplaneModeState())
+            doc.putData(APM_ENABLED_PATH, AirplaneModeSyncManager.toAirplaneModeState(enabled))
         }
     }
 
     private fun verifyRemoteAirplaneModeEnabled(enabled: Boolean?) {
         transactRemoteDataStore { doc ->
             val record = doc.getRecord(APM_ENABLED_PATH)!!
-            assertThat(record.get()).isEqualTo(enabled?.toAirplaneModeState())
+            assertThat(record.get())
+                .isEqualTo(enabled?.let { AirplaneModeSyncManager.toAirplaneModeState(it) })
         }
     }
 
@@ -621,9 +646,8 @@ class AirplaneModeSyncManagerTest : SyncServiceComponentTestBase() {
     }
 
     companion object {
-        private class RemoteDeviceContext : SharedDataStoreComponentTestBase() {
+        private class RemoteDeviceContext : SharedDataStoreTestBase() {
             init {
-                super.setUp()
                 mSharedDataStore.init(
                     networkManager.createNetwork(AirplaneModeSyncManager.NETWORK_ID) { true }
                 )

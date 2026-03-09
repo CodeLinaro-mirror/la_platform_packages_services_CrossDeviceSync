@@ -24,18 +24,15 @@ import android.os.UserHandle;
 import android.util.IndentingPrintWriter;
 import android.util.Log;
 
-import androidx.annotation.GuardedBy;
-import androidx.annotation.VisibleForTesting;
-
 import com.android.crossdevicesync.common.Clock;
 import com.android.crossdevicesync.common.CompanionDeviceManagerProxy;
-import com.android.crossdevicesync.dagger.qualifier.Main;
 import com.android.crossdevicesync.network.NetworkManager;
 import com.android.crossdevicesync.network.NetworkManager.Network;
 import com.android.crossdevicesync.network.NetworkManager.NetworkListener;
 import com.android.crossdevicesync.network.NetworkManager.RemoteDevice;
-import com.android.crossdevicesync.services.dagger.SyncServiceSingleton;
 import com.android.crossdevicesync.user.UserHelper;
+import com.android.internal.annotations.GuardedBy;
+import com.android.internal.annotations.VisibleForTesting;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -45,10 +42,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executor;
 
-import javax.inject.Inject;
-
 /** Default implementation of {@link MetadataPublisher}. */
-@SyncServiceSingleton
 public class MetadataPublisherImpl
         implements MetadataPublisher, NetworkListener, UserHelper.UserListener {
     private static final String TAG = "MetadataPublisher";
@@ -85,13 +79,12 @@ public class MetadataPublisherImpl
     @GuardedBy("mLock")
     private boolean mInitialized;
 
-    @Inject
-    MetadataPublisherImpl(
+    public MetadataPublisherImpl(
             SharedPreferences sharedPreferences,
             NetworkManager networkManager,
             CompanionDeviceManagerProxy companionDeviceManagerProxy,
             Clock clock,
-            @Main Executor mainExecutor,
+            Executor mainExecutor,
             UserHelper userHelper) {
         mSharedPreferences = sharedPreferences;
         mNetworkManager = networkManager;
@@ -168,17 +161,19 @@ public class MetadataPublisherImpl
     public void onDeviceChanged(RemoteDevice device) {
         int userId = device.getUserId();
         synchronized (mLock) {
-            if (mUserBroadcastMessages.containsKey(userId)) {
+            if (mUserBroadcastMessages.containsKey(userId)
+                    || mUserBroadcastMessages.containsKey(UserHandle.USER_ALL)) {
                 // Already entered broadcast phase for user. No need to send unicast ping.
                 return;
             }
-            if (getLastModifiedTimestampForUser(device.getUserId())
-                    <= device.getAssociationInfoCache().getMetadataSentTimestamp()) {
-                // Already sent metadata to the remote device. Nothing to do.
-                return;
+            long lastSentTimestamp = device.getAssociationInfoCache().getMetadataSentTimestamp();
+            if (getLastModifiedTimestampForUser(device.getUserId()) > lastSentTimestamp) {
+                // Send unicast ping to the target device for pushing user metadata.
+                unicastPingLocked(userId, device.getAssociationId());
+            } else if (getLastModifiedTimestampForUser(UserHandle.USER_ALL) > lastSentTimestamp) {
+                // Send unicast ping to the target device for pushing USER_ALL metadata.
+                unicastPingLocked(UserHandle.USER_ALL, device.getAssociationId());
             }
-            // Send unicast ping to the target device for pushing metadata.
-            unicastPingLocked(userId, device.getAssociationId());
         }
     }
 
@@ -354,13 +349,12 @@ public class MetadataPublisherImpl
                     // Unchanged.
                     continue;
                 }
+                long now = mClock.currentTimeMillis();
                 mCompanionDeviceManager.setLocalMetadata(
                         userId, CompanionDeviceManager.FEATURE_CROSS_DEVICE_SYNC, bundle);
                 mSharedPreferences
                         .edit()
-                        .putLong(
-                                LAST_METADATA_UPDATE_TIMESTAMP_PREFIX + userId,
-                                mClock.currentTimeMillis())
+                        .putLong(LAST_METADATA_UPDATE_TIMESTAMP_PREFIX + userId, now)
                         .apply();
                 broadcastPingLocked(userId);
             }
