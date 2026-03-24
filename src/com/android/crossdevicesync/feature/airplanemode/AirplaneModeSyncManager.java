@@ -30,6 +30,7 @@ import android.os.UserHandle;
 import android.util.IndentingPrintWriter;
 import android.util.Log;
 
+import com.android.crossdevicesync.common.DebugConfig;
 import com.android.crossdevicesync.common.DeviceUtils;
 import com.android.crossdevicesync.data.DocumentSchemaInfo;
 import com.android.crossdevicesync.data.RecordType;
@@ -49,9 +50,6 @@ import com.android.internal.annotations.GuardedBy;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.connectivity.Flags;
 
-import com.google.common.util.concurrent.FutureCallback;
-import com.google.common.util.concurrent.Futures;
-
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -65,7 +63,7 @@ public class AirplaneModeSyncManager
                 AirplaneModeController.Listener,
                 DeviceUtils.Listener {
     private static final String TAG = "AirplaneModeSyncManager";
-    private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
+    private static final boolean DEBUG = DebugConfig.DEBUG_FEATURE;
 
     private static final String DATA_STORE_NAME = "apm_sync_data_store"; // DO NOT CHANGE!
     public static final String DOC_ID = "apm_sync_doc";
@@ -84,7 +82,7 @@ public class AirplaneModeSyncManager
     // Shared metadata key across apps.
     public static final String APM_SYNC_SUPPORTED = "apm_sync_supported";
 
-    static final List<DocumentSchemaInfo> DOCUMENT_SCHEMA_INFO_LIST =
+    public static final List<DocumentSchemaInfo> DOCUMENT_SCHEMA_INFO_LIST =
             Collections.singletonList(
                     DocumentSchemaInfo.builder()
                             .setDocId(DOC_ID)
@@ -271,25 +269,23 @@ public class AirplaneModeSyncManager
             SharedDataStore<String> dataStore,
             String name,
             Consumer<MutableDocument<String>> transaction) {
-        Futures.addCallback(
-                dataStore.transact(
-                        DOC_ID,
-                        document -> {
-                            transaction.accept(document);
-                            return null;
-                        }),
-                new FutureCallback<Void>() {
-                    @Override
-                    public void onSuccess(Void result) {
-                        logD("Transaction[" + name + "] successful");
-                    }
-
-                    @Override
-                    public void onFailure(Throwable t) {
-                        Log.e(TAG, "Transaction[" + name + "] failed", t);
-                    }
-                },
-                mMainExecutor);
+        var ignored =
+                dataStore
+                        .transact(
+                                DOC_ID,
+                                document -> {
+                                    transaction.accept(document);
+                                    return null;
+                                })
+                        .whenCompleteAsync(
+                                (result, t) -> {
+                                    if (t != null) {
+                                        Log.e(TAG, "Transaction[" + name + "] failed", t);
+                                    } else {
+                                        logD("Transaction[" + name + "] successful");
+                                    }
+                                },
+                                mMainExecutor);
     }
 
     @Override
@@ -351,20 +347,18 @@ public class AirplaneModeSyncManager
                         });
         mNetwork = network;
 
-        Futures.addCallback(
-                mSharedDataStoreHandle.openDataStore(network),
-                new FutureCallback<SharedDataStore<String>>() {
-                    @Override
-                    public void onSuccess(SharedDataStore<String> dataStore) {
-                        onDataStoreInitialized(dataStore);
-                    }
-
-                    @Override
-                    public void onFailure(Throwable t) {
-                        onDataStoreFailedToInitialize(t);
-                    }
-                },
-                mMainExecutor);
+        var ignored =
+                mSharedDataStoreHandle
+                        .openDataStore(network)
+                        .whenCompleteAsync(
+                                (dataStore, t) -> {
+                                    if (t != null) {
+                                        onDataStoreFailedToInitialize(t);
+                                    } else {
+                                        onDataStoreInitialized(dataStore);
+                                    }
+                                },
+                                mMainExecutor);
     }
 
     private void onDataStoreInitialized(SharedDataStore<String> dataStore) {
@@ -403,7 +397,10 @@ public class AirplaneModeSyncManager
         mState = STATE_CLOSING_DATA_STORE;
         if (mDataStore != null) {
             mDataStore.unregisterOnRemoteChangeListener(this);
-            mDataStore.close().addListener(this::onDataStoreClosed, mMainExecutor);
+            var ignored =
+                    mDataStore
+                            .close()
+                            .whenCompleteAsync((unused, t) -> onDataStoreClosed(), mMainExecutor);
         }
     }
 
@@ -453,7 +450,7 @@ public class AirplaneModeSyncManager
     }
 
     private SchemaProvider<String> getSchemaProvider() {
-        return new SchemaProvider<String>() {
+        return new SchemaProvider<>() {
             @NonNull
             @Override
             public List<DocumentSchemaInfo> getAllDocumentSchema() {
