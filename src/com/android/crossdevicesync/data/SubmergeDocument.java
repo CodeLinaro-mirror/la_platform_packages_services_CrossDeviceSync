@@ -95,7 +95,7 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
 
     @Override
     public int getSchemaVersion() {
-        return mSchemaVersion;
+        return getMetaData().schemaVersion();
     }
 
     void setSchemaVersion(int version) {
@@ -758,9 +758,9 @@ class SubmergeDocument<T> implements SharedDataStore.MutableDocument<T>, AutoClo
         }
     }
 
-    public List<RecordMetadata> getAllRecordMetaData() {
+    public DocumentMetadata getMetaData() {
         requireDocumentOpen();
-        return List.copyOf(mRecordMetadataMap.values());
+        return new DocumentMetadata(mSchemaVersion, new ArrayList<>(mRecordMetadataMap.values()));
     }
 
     private abstract class SubmergeRecord implements AutoCloseable {
