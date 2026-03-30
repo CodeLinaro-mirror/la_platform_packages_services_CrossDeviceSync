@@ -39,8 +39,9 @@ public class BootReceiver extends BroadcastReceiver {
         if (DEBUG) {
             Log.d(TAG, "onReceive: " + intent);
         }
-        if (Flags.startSyncServiceOnBoot()
-                && Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(intent.getAction())) {
+        boolean shouldStart =
+                Flags.startSyncServiceOnBoot() && !android.companion.Flags.startCdmSyncService();
+        if (shouldStart && Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(intent.getAction())) {
             if (context.getUser().equals(UserHandle.SYSTEM)) {
                 if (DEBUG) {
                     Log.d(TAG, "Starting SyncService.");
