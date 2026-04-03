@@ -15,6 +15,8 @@
  */
 package com.android.crossdevicesync;
 
+import static android.companion.Flags.FLAG_START_CDM_SYNC_SERVICE;
+
 import static com.android.crossdevicesync.flags.Flags.FLAG_START_SYNC_SERVICE_ON_BOOT;
 
 import static com.google.common.truth.Truth.assertThat;
@@ -75,7 +77,9 @@ public final class BootReceiverTest extends SyncServiceTestBase {
 
     @Test
     @EnableFlags({FLAG_START_SYNC_SERVICE_ON_BOOT})
-    public void testLockedBootCompleted_flagEnabled_syncServiceStarted() throws TimeoutException {
+    @DisableFlags({FLAG_START_CDM_SYNC_SERVICE})
+    public void testLockedBootCompleted_cdsFlagEnabled_cdmFlagDisabled_syncServiceStarted()
+            throws TimeoutException {
         Intent intent = new Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED);
 
         mBootReceiver.onReceive(mContext, intent);
@@ -87,8 +91,37 @@ public final class BootReceiverTest extends SyncServiceTestBase {
     }
 
     @Test
+    @DisableFlags({FLAG_START_SYNC_SERVICE_ON_BOOT, FLAG_START_CDM_SYNC_SERVICE})
+    public void testLockedBootCompleted_bothFlagsDisabled_syncServiceNotStarted() {
+        Intent intent = new Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED);
+
+        mBootReceiver.onReceive(mContext, intent);
+
+        assertThrows(
+                TimeoutException.class,
+                () ->
+                        mServiceRule.bindService(
+                                getSyncServiceIntent(), mConnection, /* flags= */ 0));
+    }
+
+    @Test
+    @EnableFlags({FLAG_START_SYNC_SERVICE_ON_BOOT, FLAG_START_CDM_SYNC_SERVICE})
+    public void testLockedBootCompleted_bothFlagsEnabled_syncServiceNotStarted() {
+        Intent intent = new Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED);
+
+        mBootReceiver.onReceive(mContext, intent);
+
+        assertThrows(
+                TimeoutException.class,
+                () ->
+                        mServiceRule.bindService(
+                                getSyncServiceIntent(), mConnection, /* flags= */ 0));
+    }
+
+    @Test
     @DisableFlags({FLAG_START_SYNC_SERVICE_ON_BOOT})
-    public void testLockedBootCompleted_flagDisabled_syncServiceNotStarted() {
+    @EnableFlags({FLAG_START_CDM_SYNC_SERVICE})
+    public void testLockedBootCompleted_cdsFlagDisabled_cdmFlagEnabled_syncServiceNotStarted() {
         Intent intent = new Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED);
 
         mBootReceiver.onReceive(mContext, intent);
