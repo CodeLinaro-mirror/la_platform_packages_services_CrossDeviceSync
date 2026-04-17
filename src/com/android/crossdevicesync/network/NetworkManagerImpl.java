@@ -42,6 +42,7 @@ import android.util.Pair;
 
 import com.android.crossdevicesync.common.Clock;
 import com.android.crossdevicesync.common.CompanionDeviceManagerProxy;
+import com.android.crossdevicesync.common.DebugConfig;
 import com.android.crossdevicesync.common.FrameworkStatsLogProxy;
 import com.android.crossdevicesync.network.advertiser.Advertiser;
 import com.android.crossdevicesync.network.advertiser.Advertiser.AdvertisingSession;
@@ -50,10 +51,6 @@ import com.android.crossdevicesync.network.messenger.Messenger;
 import com.android.crossdevicesync.network.messenger.Messenger.MessageListener;
 import com.android.crossdevicesync.network.scanner.Scanner;
 import com.android.internal.annotations.GuardedBy;
-
-import com.google.common.collect.Maps;
-import com.google.common.util.concurrent.FutureCallback;
-import com.google.common.util.concurrent.Futures;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -67,13 +64,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /** Default implementation of {@link NetworkManager}. */
 public class NetworkManagerImpl implements NetworkManager {
     private static final String TAG = "NetworkManager";
-    private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
+    private static final boolean DEBUG = DebugConfig.DEBUG_NETWORK;
 
     private final Object mLock;
     private final Executor mMainExecutor;
@@ -297,7 +296,9 @@ public class NetworkManagerImpl implements NetworkManager {
                     device = new RemoteDeviceImpl(info);
                     mRemoteDevices.put(id, device);
                     deviceChanged = true;
-                    Log.d(TAG, "Added remote device " + device);
+                    if (DEBUG) {
+                        Log.d(TAG, "Added remote device " + device);
+                    }
                 }
             }
             // Remove old info if not existing.
@@ -356,12 +357,14 @@ public class NetworkManagerImpl implements NetworkManager {
             for (RemoteDeviceImpl device : mRemoteDevices.values()) {
                 boolean hasTransport = idsWithTransport.contains(device.getAssociationId());
                 if (device.setHasTransport(hasTransport)) {
-                    Log.d(
-                            TAG,
-                            "updateTransportFlag: "
-                                    + device
-                                    + (device.hasTransport() ? " established" : " lost")
-                                    + " transport");
+                    if (DEBUG) {
+                        Log.d(
+                                TAG,
+                                "updateTransportFlag: "
+                                        + device
+                                        + (device.hasTransport() ? " established" : " lost")
+                                        + " transport");
+                    }
                     changed = true;
                     forEachNetworkLocked(
                             n -> n.notifyDeviceChangedLocked(device.getAssociationId()));
@@ -415,7 +418,9 @@ public class NetworkManagerImpl implements NetworkManager {
                     };
             if (changed) {
                 forEachNetworkLocked(n -> n.notifyDeviceChangedLocked(device.getAssociationId()));
-                Log.d(TAG, "Device presence flag changed for " + device + ", event: " + event);
+                if (DEBUG) {
+                    Log.d(TAG, "Device presence flag changed for " + device + ", event: " + event);
+                }
                 // Device presence state changed. Need to re-evaluate network members.
                 invalidateNetworks();
             }
@@ -460,7 +465,7 @@ public class NetworkManagerImpl implements NetworkManager {
                 invalidate(/* async= */ false);
                 if (network.notifyInboundMessageLocked(associationId, message)) {
                     messageReceived = true;
-                    Log.d(
+                    Log.i(
                             TAG,
                             "onMessage: delivered message from "
                                     + getAddressString(networkId, associationId)
@@ -541,7 +546,9 @@ public class NetworkManagerImpl implements NetworkManager {
                 CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_QUEUE_STARTED, network.getFeature());
         invalidate(/* async= */ true);
         if (DEBUG) {
-            Log.d(TAG, "enqueueMessage: queued message " + id + ".");
+            Log.d(
+                    TAG,
+                    "enqueueMessage: queued message " + id + " with " + message.length + " bytes.");
         }
         return id;
     }
@@ -573,13 +580,15 @@ public class NetworkManagerImpl implements NetworkManager {
                 network == null ? Collections.emptySet() : network.getAssociationIdsLocked();
         if (network == null) {
             // The network is gone. Cancel message.
-            Log.d(
-                    TAG,
-                    "processMessage: cancelling message "
-                            + record.id
-                            + " because network "
-                            + record.networkId
-                            + " is gone.");
+            if (DEBUG) {
+                Log.d(
+                        TAG,
+                        "processMessage: cancelling message "
+                                + record.id
+                                + " because network "
+                                + record.networkId
+                                + " is gone.");
+            }
             record.cancelAll();
         } else if (record.isBroadcast) {
             // Add missing delivery targets.
@@ -596,28 +605,28 @@ public class NetworkManagerImpl implements NetworkManager {
                         // Delivery state unchanged
                         return;
                     }
-                    Log.d(
-                            TAG,
-                            "processMessage: delivery state of message "
-                                    + record.id
-                                    + " to "
-                                    + getAddressString(record.networkId, associationId)
-                                    + " changed to "
-                                    + DeliveryState.stateToString(nextDeliveryState)
-                                    + ". reason=\""
-                                    + changeReason
-                                    + "\"");
+                    if (DEBUG) {
+                        Log.d(
+                                TAG,
+                                "processMessage: delivery state of message "
+                                        + record.id
+                                        + " to "
+                                        + getAddressString(record.networkId, associationId)
+                                        + " changed to "
+                                        + DeliveryState.stateToString(nextDeliveryState)
+                                        + ". reason=\""
+                                        + changeReason
+                                        + "\"");
+                    }
 
                     if (nextDeliveryState == DeliveryState.SENDING) {
-                        if (DEBUG) {
-                            Log.d(
-                                    TAG,
-                                    "processMessage: sending message "
-                                            + record.id
-                                            + " to "
-                                            + getAddressString(record.networkId, associationId)
-                                            + ".");
-                        }
+                        Log.i(
+                                TAG,
+                                "processMessage: sending message "
+                                        + record.id
+                                        + " to "
+                                        + getAddressString(record.networkId, associationId)
+                                        + ".");
                         mFrameworkStatsLogProxy.logSyncEvent(
                                 CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_SEND_STARTED,
                                 record.feature);
@@ -628,10 +637,8 @@ public class NetworkManagerImpl implements NetworkManager {
                                         associationId,
                                         record.message,
                                         record.maxAttempts);
-                        Futures.addCallback(
-                                deliveryState.messageSendingFuture,
-                                getMessageSendingCallback(record, sendingStartTimestamp),
-                                Runnable::run);
+                        deliveryState.messageSendingFuture.whenComplete(
+                                getMessageSendingCallback(record, sendingStartTimestamp));
                     } else {
                         // State is not SENDING. Cancel the message request.
                         if (deliveryState.messageSendingFuture != null
@@ -701,23 +708,17 @@ public class NetworkManagerImpl implements NetworkManager {
         }
     }
 
-    private FutureCallback<Object> getMessageSendingCallback(
+    private BiConsumer<Object, Throwable> getMessageSendingCallback(
             MessageRecord record, final long sendingStartTimestamp) {
-        return new FutureCallback<>() {
-            @Override
-            public void onSuccess(Object result) {
-                invalidate(/* async= */ true);
-                long now = mClock.elapsedRealtime();
+        return (result, t) -> {
+            invalidate(/* async= */ true);
+            long now = mClock.elapsedRealtime();
+            if (t == null) {
                 mFrameworkStatsLogProxy.logSyncEvent(
                         CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_SEND_FINISHED,
                         record.feature,
                         /* duration= */ now - sendingStartTimestamp);
-            }
-
-            @Override
-            public void onFailure(Throwable t) {
-                invalidate(/* async= */ true);
-                long now = mClock.elapsedRealtime();
+            } else {
                 mFrameworkStatsLogProxy.logSyncEvent(
                         CROSS_DEVICE_SYNC_EVENT__EVENT__EVENT_MESSAGE_SEND_FAILED,
                         record.feature,
@@ -905,8 +906,9 @@ public class NetworkManagerImpl implements NetworkManager {
         @Override
         public Map<Integer, RemoteDevice> getRemoteDevices() {
             synchronized (mLock) {
-                return Maps.filterKeys(
-                        NetworkManagerImpl.this.getRemoteDevices(), mAssociationIds::contains);
+                return NetworkManagerImpl.this.getRemoteDevices().entrySet().stream()
+                        .filter(e -> mAssociationIds.contains(e.getKey()))
+                        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
             }
         }
 
