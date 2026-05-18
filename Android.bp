@@ -30,90 +30,16 @@ license {
     ],
 }
 
-filegroup {
-    name: "CrossDeviceSync-srcs",
+aconfig_declarations {
+    name: "com_android_crossdevicesync_flags",
+    package: "com.android.crossdevicesync.flags",
+    container: "system",
     srcs: [
-        "src/**/*.java",
-        "src/**/*.proto",
+        "aconfig.flags",
     ],
-    visibility: ["//packages/services/CrossDeviceSync/lib"],
 }
 
-android_library {
-    name: "CrossDeviceSync-res",
-    use_resource_processor: true,
-    resource_dirs: ["res"],
-    manifest: "AndroidManifest-res.xml",
-}
-
-android_app {
-    name: "CrossDeviceSync",
-    defaults: ["platform_app_defaults"],
-    certificate: "platform",
-    privileged: true,
-    srcs: [
-        ":CrossDeviceSync-srcs",
-    ],
-    proto: {
-        type: "stream",
-    },
-    static_libs: [
-        "CrossDeviceSync-res",
-        "com_android_crossdevicesync_flags_lib",
-        "connectivity_flags_lib",
-        "submerge_java",
-        "android.service.notification.flags-aconfig-java",
-    ],
-    libs: [
-        "error_prone_annotations",
-    ],
-    required: ["submerge_java_shared"],
-    manifest: "AndroidManifest.xml",
-    platform_apis: true,
-    generate_product_characteristics_rro: true,
-    dex_preopt: {
-        enabled: true,
-    },
-    optimize: {
-        optimize: true,
-        optimized_shrink_resources: true,
-        obfuscate: true,
-        proguard_flags_files: ["proguard.flags"],
-    },
-    flags_packages: ["com_android_crossdevicesync_flags"],
-}
-
-android_test {
-    name: "CrossDeviceSyncTests",
-    defaults: ["platform_app_defaults"],
-    certificate: "platform",
-    srcs: [
-        ":CrossDeviceSync-srcs",
-        "tests/src/**/*.java",
-        "tests/src/**/*.kt",
-    ],
-    proto: {
-        type: "stream",
-    },
-    static_libs: [
-        "CrossDeviceSync-res",
-        "androidx.annotation_annotation",
-        "androidx.test.ext.junit",
-        "androidx.test.rules",
-        "androidx.test.core",
-        "android.service.notification.flags-aconfig-java",
-        "com_android_crossdevicesync_flags_lib",
-        "connectivity_flags_lib",
-        "error_prone_annotations",
-        "flag-junit",
-        "mockito-target-minus-junit4",
-        "submerge_java",
-        "truth",
-    ],
-    jni_libs: ["submerge_java_static_jni"],
-    aaptflags: ["--extra-packages com.android.crossdevicesync"],
-    platform_apis: true,
-    test_suites: ["device-tests"],
-    test_config: "tests/AndroidTest.xml",
-    manifest: "tests/AndroidManifest.xml",
+java_aconfig_library {
+    name: "com_android_crossdevicesync_flags_lib",
+    aconfig_declarations: "com_android_crossdevicesync_flags",
 }
